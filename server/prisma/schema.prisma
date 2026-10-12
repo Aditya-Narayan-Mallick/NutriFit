@@ -1,0 +1,465 @@
+// NutriFit Database Schema
+// Spec: SRS Master v1.1 & SRS Workout Planner Module v1.0
+// Target Engine: Neon Serverless PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Sex {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum Goal {
+  FAT_LOSS
+  MAINTAIN
+  LEAN_MUSCLE
+  MUSCLE_GROWTH
+  BULK
+}
+
+enum ActivityLevel {
+  SEDENTARY
+  LIGHT
+  MODERATE
+  VERY_ACTIVE
+  ATHLETE
+}
+
+enum FoodType {
+  FOOD
+  SUPPLEMENT
+  RECIPE
+}
+
+enum NutrientCategory {
+  MACRO
+  VITAMIN
+  MINERAL
+  OTHER
+}
+
+enum Discipline {
+  GYM
+  CALISTHENICS
+  YOGA
+  CARDIO
+  MOBILITY
+}
+
+enum Level {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum ReviewStatus {
+  DRAFT
+  IN_REVIEW
+  REVIEWED
+  PUBLISHED
+}
+
+enum MovementPattern {
+  PUSH
+  PULL
+  SQUAT
+  HINGE
+  LUNGE
+  CARRY
+  CORE
+  CARDIO
+  MOBILITY
+}
+
+enum MechanicType {
+  COMPOUND
+  ISOLATION
+}
+
+enum SessionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  PARTIAL
+  SKIPPED
+}
+
+model User {
+  id                String             @id @default(uuid())
+  email             String             @unique
+  passwordHash      String
+  role              Role               @default(USER)
+  profile           Profile?
+  targets           NutritionTarget[]
+  meals             Meal[]
+  mealLogs          MealLog[]
+  workoutPlans      WorkoutPlan[]
+  workoutSessions   WorkoutSession[]
+  favoriteExercises FavoriteExercise[]
+  personalRecords   PersonalRecord[]
+  weightLogs        WeightLog[]
+  customFoods       Food[]
+  customExercises   Exercise[]         @relation("CustomExercises")
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model Profile {
+  id        String        @id @default(uuid())
+  userId    String        @unique
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dob       DateTime
+  sex       Sex
+  heightCm  Float
+  weightKg  Float
+  activity  ActivityLevel
+  goal      Goal
+  dietType  String?       // "VEG", "NON_VEG", "VEGAN", etc.
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model NutritionTarget {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nutrientId String
+  nutrient   Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Cascade)
+  value      Float
+  isManual   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, nutrientId])
+}
+
+model Nutrient {
+  id          String                  @id @default(uuid())
+  name        String                  @unique
+  code        String                  @unique // e.g. "CALORIES", "PROTEIN", "CARBS", "FAT", "FIBER"
+  unit        String                  // "kcal", "g", "mg", "mcg"
+  category    NutrientCategory
+  references  NutrientReference[]
+  targets     NutritionTarget[]
+  foodAmounts FoodNutrient[]
+  selections  UserNutrientSelection[]
+}
+
+model NutrientReference {
+  id         String   @id @default(uuid())
+  nutrientId String
+  nutrient   Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Cascade)
+  sex        Sex?
+  ageMin     Int
+  ageMax     Int
+  value      Float
+  source     String   // e.g. "ICMR-NIN 2020", "USDA Dietary Reference Intakes"
+  sourceUrl  String?
+}
+
+model UserNutrientSelection {
+  userId     String
+  nutrientId String
+  nutrient   Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Cascade)
+  position   Int
+
+  @@id([userId, nutrientId])
+}
+
+model Food {
+  id           String             @id @default(uuid())
+  name         String
+  type         FoodType           @default(FOOD)
+  servingSizeG Float              @default(100)
+  servingLabel String?            // e.g., "1 cup (240g)", "1 scoop (30g)"
+  source       String?            // "USDA FDC", "IFCT", "USER_CUSTOM"
+  ownerId      String?            // null = global catalog, populated = custom food
+  owner        User?              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  nutrients    FoodNutrient[]
+  logItems     MealLogItem[]
+  recipeUses   RecipeIngredient[] @relation("FoodAsIngredient")
+  recipeItems  RecipeIngredient[] @relation("RecipeContainer")
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([name])
+}
+
+model FoodNutrient {
+  foodId     String
+  nutrientId String
+  amount     Float    // per serving size specified in Food
+  food       Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  nutrient   Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Cascade)
+
+  @@id([foodId, nutrientId])
+}
+
+model Meal {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String    // "Breakfast", "Lunch", "Snacks", "Dinner", "Pre-workout", etc.
+  position  Int
+  isDefault Boolean   @default(false)
+  logs      MealLog[]
+  createdAt DateTime  @default(now())
+}
+
+model MealLog {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mealId    String
+  meal      Meal          @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  date      DateTime      @db.Date
+  items     MealLogItem[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([userId, date])
+}
+
+model MealLogItem {
+  id        String   @id @default(uuid())
+  mealLogId String
+  mealLog   MealLog  @relation(fields: [mealLogId], references: [id], onDelete: Cascade)
+  foodId    String
+  food      Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  quantity  Float
+  unit      String   // "g", "ml", "serving", "piece", "cup"
+  createdAt DateTime @default(now())
+}
+
+model RecipeIngredient {
+  recipeId     String
+  recipe       Food   @relation("RecipeContainer", fields: [recipeId], references: [id], onDelete: Cascade)
+  foodId       String
+  ingredient   Food   @relation("FoodAsIngredient", fields: [foodId], references: [id], onDelete: Cascade)
+  quantity     Float
+  unit         String @default("g")
+
+  @@id([recipeId, foodId])
+}
+
+model WeightLog {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @default(now())
+  weightKg  Float
+}
+
+// ─── WORKOUT MODULE MODELS (SRS v1.0) ──────────────────────────────
+
+model BodyPart {
+  id        String    @id @default(uuid())
+  name      String    @unique // e.g., "CHEST", "BACK", "SHOULDERS", "LEGS", "ARMS", "CORE", "FULL_BODY"
+  subParts  SubPart[]
+}
+
+model SubPart {
+  id         String     @id @default(uuid())
+  bodyPartId String
+  bodyPart   BodyPart   @relation(fields: [bodyPartId], references: [id], onDelete: Cascade)
+  name       String     // e.g., "Upper Chest (Clavicular)", "Lateral Deltoid", "Hamstrings"
+  exercises  Exercise[]
+
+  @@unique([bodyPartId, name])
+}
+
+model ProgressionGroup {
+  id        String     @id @default(uuid())
+  name      String     @unique // e.g. "Push-up Progression", "Pull-up Progression", "Handstand"
+  exercises Exercise[]
+}
+
+model Exercise {
+  id                 String            @id @default(uuid())
+  name               String
+  aliases            String[]          // e.g. ["Lat pulldown", "Cable pulldown"]
+  discipline         Discipline        @default(GYM)
+  primarySubPartId   String
+  primarySubPart     SubPart           @relation(fields: [primarySubPartId], references: [id], onDelete: Cascade)
+  secondaryMuscles   String[]          // List of SubPart names
+  pattern            MovementPattern
+  mechanic           MechanicType?
+  equipment          String[]          // ["BARBELL", "DUMBBELL", "BODYWEIGHT", "CABLE", "MACHINE", "RESISTANCE_BAND"]
+  level              Level             @default(BEGINNER)
+  met                Float             @default(4.0) // Ainsworth Compendium MET value
+  
+  // Calisthenics progression attributes
+  progressionGroupId String?
+  progressionGroup   ProgressionGroup? @relation(fields: [progressionGroupId], references: [id], onDelete: SetNull)
+  progressionLevel   Int?              // 1 (Wall Pushup) -> 5 (Standard) -> 8 (One-Arm)
+
+  // Yoga attributes
+  sanskritName       String?           // e.g. "Adho Mukha Svanasana"
+  yogaCategory       String?           // "STANDING", "BACKBEND", "TWIST", "INVERSION", etc.
+  holdSeconds        Int?              // Default static hold
+  breathCue          String?           // "Inhale as chest expands, hold, exhale deeply"
+
+  // Guidance & Form
+  setup              String?
+  steps              String[]          // Step 1, 2, 3...
+  breathing          String?
+  mistakes           String[]          // Common execution errors
+  safetyTips         String[]
+  regressionId       String?
+  progressionId      String?
+  contraindications  String[]          // ["SHOULDER_IMPINGEMENT", "LOWER_BACK_HERNIATION", "PREGNANCY"]
+
+  status             ReviewStatus      @default(REVIEWED)
+  ownerId            String?           // null = global catalog, populated = custom exercise
+  owner              User?             @relation("CustomExercises", fields: [ownerId], references: [id], onDelete: Cascade)
+  
+  media              ExerciseMedia[]
+  sessionItems       SessionItem[]
+  sequenceItems      SequenceItem[]
+  favorites          FavoriteExercise[]
+  personalRecords    PersonalRecord[]
+
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([name])
+  @@index([primarySubPartId, discipline])
+}
+
+model ExerciseMedia {
+  id          String   @id @default(uuid())
+  exerciseId  String
+  exercise    Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  type        String   // "IMAGE" | "VIDEO_LOOP" | "YOUTUBE_EMBED"
+  url         String
+  posterUrl   String?
+  altText     String
+  source      String   // e.g. "free-exercise-db", "wger", "NutriFit Original"
+  license     String   // "CC-BY-4.0", "Public Domain", "Proprietary"
+  attribution String?
+}
+
+model Sequence {
+  id          String         @id @default(uuid())
+  name        String         // e.g. "15-Min Morning Spine Mobility Flow"
+  goal        String         // "FLEXIBILITY", "RECOVERY", "STRENGTH", "SLEEP"
+  level       Level          @default(BEGINNER)
+  durationMin Int
+  items       SequenceItem[]
+}
+
+model SequenceItem {
+  id          String    @id @default(uuid())
+  sequenceId  String
+  sequence    Sequence  @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  exerciseId  String
+  exercise    Exercise  @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  position    Int
+  reps        Int?
+  holdSeconds Int?
+  breaths     Int?
+}
+
+model WorkoutTemplate {
+  id          String     @id @default(uuid())
+  goal        Goal
+  discipline  Discipline @default(GYM)
+  level       Level      @default(BEGINNER)
+  daysPerWeek Int        // 2, 3, 4, 5, 6
+  name        String     // "Full-Body 3-Day Foundational Split"
+  schedule    Json       // Array of days -> slots with target subParts, patterns, set/rep guidance
+  createdAt   DateTime   @default(now())
+}
+
+model WorkoutPlan {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal      Goal
+  weekStart DateTime
+  isManual  Boolean          @default(false)
+  sessions  WorkoutSession[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+}
+
+model WorkoutSession {
+  id           String        @id @default(uuid())
+  planId       String?
+  plan         WorkoutPlan?  @relation(fields: [planId], references: [id], onDelete: SetNull)
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String        // "Push Day A", "Full Body (Day 1)", "Walk-Run Interval"
+  date         DateTime      @db.Date
+  status       SessionStatus @default(PLANNED)
+  durationMin  Int?
+  caloriesEst  Float?
+  items        SessionItem[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([userId, date])
+}
+
+model SessionItem {
+  id         String         @id @default(uuid())
+  sessionId  String
+  session    WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exerciseId String
+  exercise   Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  position   Int
+  targetSets Int            @default(3)
+  targetReps String         @default("8-12") // e.g. "8-12", "5x5", "30s hold"
+  restSec    Int            @default(90)
+  logs       SetLog[]
+}
+
+model SetLog {
+  id          String      @id @default(uuid())
+  itemId      String
+  sessionItem SessionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  setNo       Int
+  reps        Int?
+  weightKg    Float?
+  rpe         Float?      // 1.0 - 10.0
+  durationSec Int?        // For timed holds or cardio
+  distanceM   Float?      // For running/walking/cycling
+  completed   Boolean     @default(true)
+}
+
+model FavoriteExercise {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exerciseId String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  note       String?
+
+  @@id([userId, exerciseId])
+}
+
+model PersonalRecord {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exerciseId String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  type       String   // "ESTIMATED_1RM", "MAX_WEIGHT", "MAX_REPS", "MAX_HOLD", "BEST_PACE"
+  value      Float
+  date       DateTime @default(now())
+
+  @@index([userId, exerciseId])
+}

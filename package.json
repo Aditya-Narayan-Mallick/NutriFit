@@ -1,0 +1,32 @@
+{
+  "name": "nutrifit-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NutriFit — Nutrition & Workout Tracking Web Application",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspaces --if-present",
+    "dev:client": "npm run dev --workspace=client",
+    "dev:server": "npm run dev --workspace=server",
+    "build": "npm run build --workspaces --if-present",
+    "build:client": "npm run build --workspace=client",
+    "build:server": "npm run build --workspace=server",
+    "test": "npm run test --workspaces --if-present",
+    "prisma:generate": "npm run prisma:generate --workspace=server",
+    "prisma:migrate": "npm run prisma:migrate --workspace=server",
+    "prisma:seed": "npm run prisma:seed --workspace=server",
+    "prisma:studio": "npm run prisma:studio --workspace=server"
+  },
+  "keywords": [
+    "nutrition",
+    "fitness",
+    "macro-tracking",
+    "workout-planner",
+    "health"
+  ],
+  "author": "NutriFit Team",
+  "license": "MIT"
+}
