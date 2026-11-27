@@ -23,3 +23,7 @@ services:
         sync: false
       - key: CLIENT_URL
         value: "*"
+      - key: GOOGLE_CLIENT_ID
+        value: "569394132558-v6u9p56hmlujko345bshf3m0an4th6s6.apps.googleusercontent.com"
+      - key: GOOGLE_CLIENT_ID_WEB
+        value: "569394132558-v6u9p56hmlujko345bshf3m0an4th6s6.apps.googleusercontent.com"
