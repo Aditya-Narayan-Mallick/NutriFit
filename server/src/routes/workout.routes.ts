@@ -4,6 +4,7 @@ import {
   getBodyParts,
   getExercises,
   getExerciseById,
+  generateGuideForExercise,
   getExerciseAlternatives,
   createCustomExercise,
   generateWorkoutPlan,
@@ -27,6 +28,7 @@ router.use(requireAuth);
 router.get('/body-parts', getBodyParts);
 router.get('/exercises', getExercises);
 router.get('/exercises/:id', getExerciseById);
+router.post('/exercises/:id/generate-guide', generateGuideForExercise);
 router.get('/exercises/:id/alternatives', getExerciseAlternatives);
 router.post('/exercises/custom', createCustomExercise);
 

@@ -40,28 +40,64 @@ export async function createMealSection(req: AuthRequest, res: Response): Promis
 
   try {
     const count = await prisma.meal.count({ where: { userId } });
-    const position = data.position ?? count;
+    if (count === 0) {
+      // Seed default 4 meal sections so they remain visible alongside new custom sections
+      await prisma.meal.createMany({
+        data: [
+          { userId, name: 'Breakfast', position: 0, isDefault: true },
+          { userId, name: 'Lunch', position: 1, isDefault: true },
+          { userId, name: 'Dinner', position: 2, isDefault: true },
+          { userId, name: 'Snacks', position: 3, isDefault: true },
+        ],
+      });
+    }
+
+    const currentCount = await prisma.meal.count({ where: { userId } });
+    const position = data.position ?? currentCount;
 
     const section = await prisma.meal.create({
       data: {
         userId,
-        name: data.name,
+        name: data.name.trim(),
         position,
         isDefault: false,
       },
     });
 
     res.status(201).json({ section });
-  } catch (err) {
-    res.status(201).json({
-      section: {
-        id: `sec-${Date.now()}`,
-        userId,
-        name: data.name,
-        position: 99,
-        isDefault: false,
-      },
+  } catch (err: any) {
+    console.error('⚠️ [createMealSection] error:', err);
+    res.status(500).json({ error: err.message || 'Failed to create meal section' });
+  }
+}
+
+export async function deleteMealSection(req: AuthRequest, res: Response): Promise<void> {
+  const userId = req.user!.id;
+  const sectionId = req.params.sectionId as string;
+
+  try {
+    const section = await prisma.meal.findFirst({
+      where: { id: sectionId, userId },
     });
+
+    if (!section) {
+      res.status(404).json({ error: 'Meal section not found or unauthorized' });
+      return;
+    }
+
+    if (section.isDefault) {
+      res.status(400).json({ error: 'Default meal sections cannot be removed' });
+      return;
+    }
+
+    await prisma.meal.delete({
+      where: { id: sectionId },
+    });
+
+    res.json({ message: 'Meal section deleted successfully' });
+  } catch (err: any) {
+    console.error('⚠️ [deleteMealSection] error:', err);
+    res.status(500).json({ error: err.message || 'Failed to delete meal section' });
   }
 }
 

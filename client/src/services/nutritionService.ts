@@ -26,6 +26,14 @@ export const nutritionService = {
     return api.get(`/foods?${params.toString()}`);
   },
 
+  async createMealSection(name: string, position?: number): Promise<any> {
+    return api.post('/meals/sections', { name, position });
+  },
+
+  async deleteMealSection(sectionId: string): Promise<any> {
+    return api.delete(`/meals/sections/${sectionId}`);
+  },
+
   async logMealItem(date: string, mealId: string, foodId: string, quantity: number, unit = 'g'): Promise<any> {
     return api.post(`/meals/logs/${date}/items`, { mealId, foodId, quantity, unit });
   },

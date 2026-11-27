@@ -6,8 +6,8 @@ export const createMealSectionSchema = z.object({
 });
 
 export const logMealItemSchema = z.object({
-  mealId: z.string().uuid(),
-  foodId: z.string().uuid(),
+  mealId: z.string().min(1),
+  foodId: z.string().min(1),
   quantity: z.number().positive(),
   unit: z.string().min(1).max(30).default('g'),
 });

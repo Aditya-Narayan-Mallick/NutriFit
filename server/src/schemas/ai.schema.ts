@@ -15,6 +15,17 @@ export const workoutAdvisorSchema = z.object({
   missedDays: z.number().int().min(0).default(0),
 });
 
+export const chatAdvisorSchema = z.object({
+  message: z.string().min(1).max(2000),
+  history: z.array(
+    z.object({
+      role: z.enum(['user', 'assistant', 'model']),
+      content: z.string(),
+    })
+  ).optional().default([]),
+});
+
 export type ParseMealTextInput = z.infer<typeof parseMealTextSchema>;
 export type NutrientAdvisorInput = z.infer<typeof nutrientAdvisorSchema>;
 export type WorkoutAdvisorInput = z.infer<typeof workoutAdvisorSchema>;
+export type ChatAdvisorInput = z.infer<typeof chatAdvisorSchema>;

@@ -1,0 +1,735 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=claude:viewport-fit-sides content=cover><style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}</style><style>.md-table{overflow-x:auto}@media print{.md-table{overflow-x:visible}}</style><style>:root{color-scheme:light dark;--md-bg:#fff;--md-text:rgba(0,0,0,.8);--md-muted:rgba(0,0,0,.6);--md-fill:rgba(0,0,0,.04);--md-fill-strong:rgba(0,0,0,.06);--md-rule:rgba(0,0,0,.1);--md-rule-strong:rgba(0,0,0,.16);--md-link:hsl(210 100% 45%)}@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){--md-bg:#0d0d0d;--md-text:rgba(255,255,255,.85);--md-muted:rgba(255,255,255,.6);--md-fill:rgba(255,255,255,.06);--md-fill-strong:rgba(255,255,255,.09);--md-rule:rgba(255,255,255,.14);--md-rule-strong:rgba(255,255,255,.22);--md-link:hsl(210 100% 72%)}}:root[data-theme="dark"]{color-scheme:dark;--md-bg:#0d0d0d;--md-text:rgba(255,255,255,.85);--md-muted:rgba(255,255,255,.6);--md-fill:rgba(255,255,255,.06);--md-fill-strong:rgba(255,255,255,.09);--md-rule:rgba(255,255,255,.14);--md-rule-strong:rgba(255,255,255,.22);--md-link:hsl(210 100% 72%)}:root[data-theme="light"]{color-scheme:light}@media print{:root,:root[data-theme="dark"]{color-scheme:light;--md-bg:#fff;--md-text:rgba(0,0,0,.8);--md-muted:rgba(0,0,0,.6);--md-fill:rgba(0,0,0,.04);--md-fill-strong:rgba(0,0,0,.06);--md-rule:rgba(0,0,0,.1);--md-rule-strong:rgba(0,0,0,.16);--md-link:hsl(210 100% 45%)}}body{background:var(--md-bg);color:var(--md-text);max-width:720px;margin:0 auto;padding:32px;display:flex;flex-direction:column;gap:10px;font:14px/1.55 -apple-system,BlinkMacSystemFont,'SF Pro','Segoe UI',sans-serif;overflow-wrap:break-word}body>:first-child{margin-top:0}h1,h2,h3,h4,h5,h6{margin:6px 0 0;line-height:1.25;font-weight:600;text-wrap:balance}h1{font-size:1.35em}h2{font-size:1.15em;color:var(--md-muted)}h3,h4,h5,h6{font-size:1em}p,ul,ol,blockquote,table,pre,hr{margin:0}strong{font-weight:600}a{color:var(--md-link);text-decoration:none}a:hover{text-decoration:underline}ul,ol{display:flex;flex-direction:column;gap:6px;padding-left:22px}ul{list-style:disc}ol{list-style:decimal}:is(li,td,th)>*+:is(p,ul,ol,blockquote){margin-top:6px}blockquote{display:flex;flex-direction:column;gap:10px;border-left:2px solid var(--md-rule);padding-left:10px;color:var(--md-muted)}:not(pre)>code{background:var(--md-fill);padding:1px 3px;border-radius:4px;font:.92em 'SF Mono',ui-monospace,Menlo,Consolas,monospace}a>code{background:none;color:inherit}pre{background:var(--md-fill);padding:10px 12px;border-radius:6px;overflow-x:auto;font:12px/1.5 'SF Mono',ui-monospace,Menlo,Consolas,monospace;margin-block:4px}pre code{background:none;padding:0;font:inherit}table{width:100%;border-collapse:separate;border-spacing:2px;font:inherit}th,td{padding:6px 8px;border-radius:3px;text-align:left;vertical-align:top}th{background:var(--md-fill-strong);font-weight:600}td{background:var(--md-fill)}:is(th,td) :not(pre)>code{background:transparent}hr{border:0;border-top:1px solid var(--md-rule-strong);margin-block:10px}img{max-width:100%;height:auto;border-radius:4px}</style>
+</head><body>
+<h1>Software Requirements Specification — Authentication &amp; Session Module</h1>
+<h2>NutriFit | Version 1.0 | IEEE 830 / ISO 29148 structure</h2>
+<p>Companion to the NutriFit master SRS (v1.1) and Workout Planner SRS (v1.1). Covers web today and a mobile app (Capacitor, React Native/Expo or Flutter) later.</p>
+<hr>
+<h2>1. Introduction</h2>
+<h3>1.1 Purpose</h3>
+<p>Specifies how users register, sign in, stay signed in, recover accounts and manage sessions across web and mobile, using the existing Express + Prisma + Neon PostgreSQL stack.</p>
+<h3>1.2 Scope</h3>
+<p>In scope: email/password auth, Google and Apple sign-in, email verification, password reset, multi-device sessions, refresh-token rotation, demo mode, account deletion, security controls.
+Out of scope (v1): SMS/OTP, enterprise SSO, passkeys (listed as future).</p>
+<h3>1.3 Current State (from codebase review)</h3>
+<ul>
+<li>Argon2 password hashing; JWT access token (15 min) and refresh token (7 days).</li>
+<li>Middleware reads the token from httpOnly cookies and <code>Authorization: Bearer</code>.</li>
+<li>Web client stores tokens in <code>localStorage</code> and silently refreshes on 401.</li>
+<li>UI has a password-strength meter, email typo detection and terms acceptance.</li>
+</ul>
+<h3>1.4 Gaps Addressed by This SRS</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Refresh tokens not stored server-side</td>
+<td><code>Session</code> table with hashed tokens, rotation, reuse detection</td>
+</tr>
+<tr>
+<td>Web tokens in <code>localStorage</code> (XSS risk)</td>
+<td>Web refresh token in httpOnly cookie; access token in memory only</td>
+</tr>
+<tr>
+<td>Mobile has no cookie jar</td>
+<td>Bearer access token and refresh token in request body, kept in Keychain/Keystore storage</td>
+</tr>
+<tr>
+<td>No social login</td>
+<td>Google now, Apple with the iOS app, one ID-token endpoint</td>
+</tr>
+<tr>
+<td>No reset or verification flow</td>
+<td>Transactional email with hashed single-use tokens</td>
+</tr>
+<tr>
+<td>Lost-device handling</td>
+<td>Device list and per-session revoke</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>1.5 Definitions</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Access token</td>
+<td>Short-lived JWT sent as <code>Authorization: Bearer</code></td>
+</tr>
+<tr>
+<td>Refresh token</td>
+<td>Long random opaque string, stored hashed server-side</td>
+</tr>
+<tr>
+<td>Rotation</td>
+<td>A new refresh token is issued on every refresh; the old one is invalidated</td>
+</tr>
+<tr>
+<td>Reuse detection</td>
+<td>Presenting an already-rotated token revokes the whole token family</td>
+</tr>
+<tr>
+<td>PKCE</td>
+<td>Proof Key for Code Exchange, for browser-based OAuth on mobile</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>1.6 Tech Stack</h3>
+<p>Backend: Node.js, Express, TypeScript, Prisma, Neon PostgreSQL, <code>argon2</code>, <code>jsonwebtoken</code>, <code>google-auth-library</code>, <code>apple-signin-auth</code>, Zod, an email provider (Resend or Brevo). Web: React + TypeScript, <code>@react-oauth/google</code>. Mobile (later): <code>expo-secure-store</code> or a Keychain/Keystore-backed Capacitor plugin, native Google/Apple sign-in SDKs.</p>
+<hr>
+<h2>2. Overall Description</h2>
+<h3>2.1 Users</h3>
+<p>Visitor (unauthenticated), Registered user, Demo user (sandbox), Admin.</p>
+<h3>2.2 Architecture</h3>
+<pre><code>Web (React)                         Mobile (Expo / Capacitor / Flutter)
+ access token: memory                access token + refresh token: Keychain/Keystore
+ refresh token: httpOnly cookie      refresh token sent in JSON body
+        \                                 /
+         Authorization: Bearer &lt;access&gt;  (all API calls)
+                        |
+               Express REST API  (/api/auth/*)
+                        |
+          Neon PostgreSQL: User, Session, OAuthAccount,
+          EmailVerificationToken, PasswordResetToken, AuditLog
+</code></pre>
+<h3>2.3 Constraints and Assumptions</h3>
+<ul>
+<li>Passwords and tokens are never logged.</li>
+<li>Third-party free-tier limits (email, hosting) can change; sending limits must not block critical emails (reset, verification).</li>
+<li>Apple developer program and Apple review rules apply when shipping on iOS; Google Play data-safety and account-deletion rules apply on Android. Verify the current rules before each release.</li>
+<li>Health data is stored, so privacy and deletion rights are first-class requirements.</li>
+</ul>
+<hr>
+<h2>3. Functional Requirements</h2>
+<h3>3.1 Registration</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-1.1</td>
+<td>Users register with email and password. Required at signup: acceptance of Terms and Privacy Policy (with links and recorded timestamp/version).</td>
+</tr>
+<tr>
+<td>AR-1.2</td>
+<td>Email is normalized (trimmed, lower-cased) and validated; obvious typos (e.g., <code>gmial.com</code>) show a &quot;did you mean&quot; hint.</td>
+</tr>
+<tr>
+<td>AR-1.3</td>
+<td>Password policy: minimum 8 characters (recommended 12), maximum 128, checked against a breached-password list. Composition rules (uppercase, number, symbol) are not mandatory; the strength meter is advisory and appears while typing, listing only unmet suggestions.</td>
+</tr>
+<tr>
+<td>AR-1.4</td>
+<td>Passwords are hashed with Argon2id using OWASP-recommended parameters; parameters are configurable and rehash-on-login is supported.</td>
+</tr>
+<tr>
+<td>AR-1.5</td>
+<td>Registration responses never reveal whether an email already exists (use the same message and send an &quot;account exists&quot; email instead).</td>
+</tr>
+<tr>
+<td>AR-1.6</td>
+<td>After signup, onboarding collects date of birth, sex, height, weight, goal and health flags required by the master SRS (FR-1.2, FR-2.12), for both password and social sign-ups. Under-18 users follow the eligibility rules in the master SRS.</td>
+</tr>
+<tr>
+<td>AR-1.7</td>
+<td>Signup triggers default seed data (meals, nutrient selection) in a single atomic transaction.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.2 Login and Sessions</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-2.1</td>
+<td>Login with email and password returns an access token (15 min) and a refresh token (7 days; configurable). Failed logins return a generic error.</td>
+</tr>
+<tr>
+<td>AR-2.2</td>
+<td><strong>Client type handling:</strong> requests with <code>X-Client: web</code> receive the refresh token as an httpOnly, Secure, SameSite cookie. Requests with <code>X-Client: mobile</code> receive the refresh token in the response body.</td>
+</tr>
+<tr>
+<td>AR-2.3</td>
+<td>Each login creates a <code>Session</code> record: user agent, device label, device type (WEB/MOBILE), IP (truncated or hashed), created time, last-used time, expiry.</td>
+</tr>
+<tr>
+<td>AR-2.4</td>
+<td>Refresh tokens are 256-bit cryptographically random opaque strings (not JWTs), stored as SHA-256/HMAC hashes.</td>
+</tr>
+<tr>
+<td>AR-2.5</td>
+<td><strong>Rotation:</strong> <code>POST /auth/refresh</code> accepts the refresh token from the cookie (web) or body (mobile), issues a new pair, and invalidates the old token.</td>
+</tr>
+<tr>
+<td>AR-2.6</td>
+<td><strong>Reuse detection:</strong> if an already-rotated token is presented, the entire session family is revoked and the user is notified by email.</td>
+</tr>
+<tr>
+<td>AR-2.7</td>
+<td>Access tokens are signed with a pinned algorithm (e.g., HS256 or RS256), carry <code>sub</code>, <code>sid</code> (session id), <code>role</code>, <code>exp</code>, and are verified with a dedicated secret (separate from any other secret).</td>
+</tr>
+<tr>
+<td>AR-2.8</td>
+<td>Logout revokes the current session; &quot;Log out of all devices&quot; revokes every session for the user.</td>
+</tr>
+<tr>
+<td>AR-2.9</td>
+<td>A <strong>Devices</strong> screen lists active sessions (device, last used, location approximation) and lets users revoke any of them.</td>
+</tr>
+<tr>
+<td>AR-2.10</td>
+<td>Web client keeps the access token in memory only (no <code>localStorage</code>/<code>sessionStorage</code>) and refreshes silently on 401 or page load using the cookie. Mobile client stores tokens only in Keychain/Keystore-backed storage.</td>
+</tr>
+<tr>
+<td>AR-2.11</td>
+<td>Cookie-based endpoints (refresh, logout) require CSRF protection (SameSite=Lax/Strict plus a CSRF token or custom header check).</td>
+</tr>
+<tr>
+<td>AR-2.12</td>
+<td>Inactive sessions expire after 30 days of no use; absolute maximum lifetime is configurable.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.3 Social Login (Google, Apple)</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-3.1</td>
+<td>Single endpoint per provider, <code>POST /auth/oauth/google</code> and <code>/auth/oauth/apple</code>, accepts an ID token from web or native clients, plus <code>deviceType</code>.</td>
+</tr>
+<tr>
+<td>AR-3.2</td>
+<td>The server verifies signature, issuer, expiry and <code>aud</code> against <strong>all</strong> configured client IDs (web, iOS, Android); the nonce is checked when supplied.</td>
+</tr>
+<tr>
+<td>AR-3.3</td>
+<td>Accounts are looked up by <code>(provider, providerUserId)</code> first. Linking to an existing account by email is allowed <strong>only if</strong> the provider reports the email as verified <strong>and</strong> the existing account's email is verified. Otherwise the user must sign in with their existing method and link from settings.</td>
+</tr>
+<tr>
+<td>AR-3.4</td>
+<td>Apple private-relay emails are stored as provided and are never used for automatic linking.</td>
+</tr>
+<tr>
+<td>AR-3.5</td>
+<td>A user may link or unlink providers from settings, but cannot unlink the last remaining sign-in method. OAuth-only users have a null <code>passwordHash</code> and can add a password later.</td>
+</tr>
+<tr>
+<td>AR-3.6</td>
+<td>Sign in with Apple is required before the iOS release if any third-party login (Google) is offered; confirm against Apple's current App Review Guidelines.</td>
+</tr>
+<tr>
+<td>AR-3.7</td>
+<td>Browser-based OAuth on mobile (if used) uses the system browser with PKCE, never an embedded web view.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.4 Email Verification</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-4.1</td>
+<td>New password accounts receive a verification email with a single-use token (24 h expiry, hashed in the database).</td>
+</tr>
+<tr>
+<td>AR-4.2</td>
+<td>Unverified users may use basic tracking but cannot change email, link providers, or export data until verified.</td>
+</tr>
+<tr>
+<td>AR-4.3</td>
+<td>Resend is rate limited (e.g., 3 per hour per account).</td>
+</tr>
+<tr>
+<td>AR-4.4</td>
+<td>Social sign-ups with a provider-verified email are marked verified.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.5 Password Reset</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-5.1</td>
+<td><code>POST /auth/forgot-password</code> always returns the same response regardless of whether the email exists, and is rate limited per IP and per email.</td>
+</tr>
+<tr>
+<td>AR-5.2</td>
+<td>Reset tokens are 256-bit random, single-use, expire in 30 minutes, and are stored as hashes. Issuing a new token invalidates previous ones.</td>
+</tr>
+<tr>
+<td>AR-5.3</td>
+<td>Reset links use HTTPS Universal Links / Android App Links (<code>https://nutrifit.io/reset-password#token=…</code>). The token is passed in the URL fragment and submitted by POST, never logged or sent as a referrer. A custom scheme (<code>nutrifit://</code>) is only a fallback.</td>
+</tr>
+<tr>
+<td>AR-5.4</td>
+<td>A successful reset applies the password policy, revokes <strong>all</strong> sessions, and sends a &quot;password changed&quot; email.</td>
+</tr>
+<tr>
+<td>AR-5.5</td>
+<td>Changing the password while logged in requires the current password and revokes other sessions.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.6 Demo Mode</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-6.1</td>
+<td>&quot;Explore demo&quot; creates a short-lived sandbox user with preloaded meals and workouts, flagged <code>isDemo</code>, never an admin.</td>
+</tr>
+<tr>
+<td>AR-6.2</td>
+<td>Demo data is isolated, auto-expires (e.g., 24 h) and is purged by a scheduled job; demo users cannot change email or password, link providers or export data.</td>
+</tr>
+<tr>
+<td>AR-6.3</td>
+<td>No default credentials (such as a prefilled <code>admin@…</code> address) exist in production builds.</td>
+</tr>
+<tr>
+<td>AR-6.4</td>
+<td>Demo creation is rate limited per IP.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.7 Account Management and Deletion</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-7.1</td>
+<td>Users can view and edit their profile email (with re-verification), change password, and manage linked providers and devices.</td>
+</tr>
+<tr>
+<td>AR-7.2</td>
+<td><strong>In-app account deletion</strong> removes the account and all associated data (profile, meals, plans, logs, sessions) after re-authentication, with a short confirmation delay or grace period (e.g., 7 days, cancellable).</td>
+</tr>
+<tr>
+<td>AR-7.3</td>
+<td>A data export (JSON/CSV) is available to verified users.</td>
+</tr>
+<tr>
+<td>AR-7.4</td>
+<td>Backups containing deleted data age out within a documented retention period.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>3.8 Abuse and Security Controls</h3>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR-8.1</td>
+<td>Rate limiting on login, signup, forgot-password, resend-verification, refresh and demo endpoints (per IP and per account), with exponential backoff or temporary lockout after repeated failures.</td>
+</tr>
+<tr>
+<td>AR-8.2</td>
+<td>Security headers (HSTS, CSP, X-Content-Type-Options, frame protection) and strict CORS allow-list for web origins.</td>
+</tr>
+<tr>
+<td>AR-8.3</td>
+<td>Audit log of login, failed login, password change, reset, provider link/unlink, session revoke and deletion events, with a &quot;new device sign-in&quot; email option.</td>
+</tr>
+<tr>
+<td>AR-8.4</td>
+<td>Secrets (JWT keys, provider secrets, email keys) come from environment/secret manager, can be rotated, and are never committed.</td>
+</tr>
+<tr>
+<td>AR-8.5</td>
+<td>Role checks are enforced server-side on every protected route (USER, ADMIN); the <code>role</code> claim is never trusted without a database or session check for admin actions.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr>
+<h2>4. Data Model (Prisma)</h2>
+<pre><code class="language-prisma">enum Role { USER ADMIN }
+enum DeviceType { WEB MOBILE }
+enum OAuthProvider { GOOGLE APPLE }
+
+model User {
+  id               String   @id @default(uuid())
+  email            String   @unique
+  passwordHash     String?               // null for OAuth-only users
+  isEmailVerified  Boolean  @default(false)
+  role             Role     @default(USER)
+  isDemo           Boolean  @default(false)
+  demoExpiresAt    DateTime?
+  termsVersion     String?
+  termsAcceptedAt  DateTime?
+  deletionRequestedAt DateTime?
+  sessions         Session[]
+  oauthAccounts    OAuthAccount[]
+  emailTokens      EmailVerificationToken[]
+  profile          Profile?
+  // existing relations: targets, meals, workoutPlans, weightLogs, ...
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model Session {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId       String                    // rotation family
+  tokenHash      String   @unique          // SHA-256 of refresh token
+  deviceType     DeviceType
+  deviceLabel    String?
+  userAgent      String?
+  ipHash         String?
+  createdAt      DateTime @default(now())
+  lastUsedAt     DateTime @default(now())
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedById   String?                   // set when rotated
+  @@index([userId])
+  @@index([familyId])
+}
+
+model OAuthAccount {
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider       OAuthProvider
+  providerUserId String
+  email          String?
+  emailVerified  Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  @@unique([provider, providerUserId])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  event     String                      // LOGIN, LOGIN_FAILED, PASSWORD_RESET, ...
+  ipHash    String?
+  userAgent String?
+  meta      Json?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+</code></pre>
+<hr>
+<h2>5. API Overview</h2>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Method and path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /auth/register</code></td>
+<td>Create password account, send verification email</td>
+</tr>
+<tr>
+<td><code>POST /auth/login</code></td>
+<td>Password login; creates session</td>
+</tr>
+<tr>
+<td><code>POST /auth/refresh</code></td>
+<td>Rotate refresh token (cookie for web, body for mobile)</td>
+</tr>
+<tr>
+<td><code>POST /auth/logout</code>, <code>POST /auth/logout-all</code></td>
+<td>Revoke current / all sessions</td>
+</tr>
+<tr>
+<td><code>GET /auth/sessions</code>, <code>DELETE /auth/sessions/:id</code></td>
+<td>List and revoke devices</td>
+</tr>
+<tr>
+<td><code>POST /auth/oauth/google</code>, <code>POST /auth/oauth/apple</code></td>
+<td>Sign in or link via ID token</td>
+</tr>
+<tr>
+<td><code>POST /auth/oauth/:provider/link</code>, <code>DELETE /auth/oauth/:provider</code></td>
+<td>Link / unlink provider</td>
+</tr>
+<tr>
+<td><code>POST /auth/verify-email</code>, <code>POST /auth/resend-verification</code></td>
+<td>Verify and resend</td>
+</tr>
+<tr>
+<td><code>POST /auth/forgot-password</code>, <code>POST /auth/reset-password</code></td>
+<td>Reset flow</td>
+</tr>
+<tr>
+<td><code>POST /auth/change-password</code></td>
+<td>Change while logged in</td>
+</tr>
+<tr>
+<td><code>POST /auth/demo</code></td>
+<td>Create sandbox session</td>
+</tr>
+<tr>
+<td><code>POST /account/delete</code>, <code>POST /account/delete/cancel</code>, <code>GET /account/export</code></td>
+<td>Deletion and export</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Inputs validated with Zod; errors use <code>{ code, message }</code> with generic messages for credential failures.</p>
+<hr>
+<h2>6. Platform Notes</h2>
+<h3>6.1 Token Storage Abstraction</h3>
+<p>Clients implement one interface (<code>get</code>, <code>set</code>, <code>remove</code>) per platform:</p>
+<ul>
+<li><strong>Web:</strong> access token in memory; refresh token only in the httpOnly cookie (not readable by JavaScript).</li>
+<li><strong>Expo / React Native:</strong> <code>expo-secure-store</code> (Keychain/Keystore).</li>
+<li><strong>Capacitor:</strong> a Keychain/Keystore-backed secure-storage plugin. <code>@capacitor/preferences</code> is not encrypted and must not hold tokens.</li>
+<li><strong>Flutter:</strong> <code>flutter_secure_storage</code>.</li>
+</ul>
+<h3>6.2 Deep Links</h3>
+<p>Use Universal Links (iOS) and App Links (Android) for verification and reset links, with domain association files hosted on <code>nutrifit.io</code>. Custom scheme links are fallback only.</p>
+<h3>6.3 Optional Biometric Unlock (Mobile)</h3>
+<p>After login, the app may require Face ID/fingerprint to open it; biometrics unlock the stored refresh token locally and never replace server authentication.</p>
+<hr>
+<h2>7. Non-Functional Requirements</h2>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Category</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ANFR-1</td>
+<td>Security</td>
+<td>OWASP ASVS Level 2 as the target; Argon2id; no secrets in logs; dependency scanning; HTTPS only.</td>
+</tr>
+<tr>
+<td>ANFR-2</td>
+<td>Privacy</td>
+<td>Minimal data collected at signup; IP stored hashed; privacy policy and consent recorded; no claim of encryption unless implemented.</td>
+</tr>
+<tr>
+<td>ANFR-3</td>
+<td>Performance</td>
+<td>Login and refresh &lt; 500 ms (P95) excluding Neon cold starts; Argon2 parameters tuned so hashing takes about 100–300 ms on the production server.</td>
+</tr>
+<tr>
+<td>ANFR-4</td>
+<td>Reliability</td>
+<td>Auth continues working during email-provider outages (queue and retry); expired tokens and demo users cleaned up by scheduled jobs.</td>
+</tr>
+<tr>
+<td>ANFR-5</td>
+<td>Compatibility</td>
+<td>Same API for web and mobile; backward-compatible token format changes via versioned claims.</td>
+</tr>
+<tr>
+<td>ANFR-6</td>
+<td>Accessibility</td>
+<td>Auth forms WCAG 2.1 AA: labels, error text, keyboard navigation, no color-only strength indicators.</td>
+</tr>
+<tr>
+<td>ANFR-7</td>
+<td>Testability</td>
+<td>Token, rotation, reuse-detection and linking logic are unit-tested; end-to-end tests for signup, login, reset and delete.</td>
+</tr>
+<tr>
+<td>ANFR-8</td>
+<td>Compliance</td>
+<td>Account deletion and data export available in-app; review store-policy requirements before each release.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr>
+<h2>8. UI Requirements (Auth Screens)</h2>
+<ul>
+<li>One primary action per screen. Log In / Sign Up tabs, email, password with show/hide, a terms line, and a single main button.</li>
+<li>Google button (and Apple on iOS) above the email form; &quot;Try the demo&quot; as one secondary link, not duplicated.</li>
+<li>Password hints appear while typing and list only unmet suggestions.</li>
+<li>Inputs match the dark theme; sufficient text contrast; clear inline errors.</li>
+<li>&quot;Forgot password&quot;, resend-verification and device-management entry points.</li>
+</ul>
+<hr>
+<h2>9. Acceptance Criteria (Samples)</h2>
+<ol>
+<li>Signing up with an existing email shows the same confirmation as a new signup and sends an &quot;account exists&quot; email.</li>
+<li>A web login stores no tokens in <code>localStorage</code>; the refresh token is an httpOnly cookie; a page reload restores the session via silent refresh.</li>
+<li>A mobile login receives the refresh token in the response body and stores it in secure storage.</li>
+<li>Using a refresh token twice revokes the whole session family and emails the user.</li>
+<li>Revoking a device on the Devices screen makes that device's next refresh fail.</li>
+<li>A Google sign-in with an unverified provider email does not link to an existing account.</li>
+<li>A reset link works once, expires after 30 minutes, and all sessions are revoked after a successful reset.</li>
+<li>Forgot-password responds identically for known and unknown emails.</li>
+<li>Demo users cannot change credentials and are deleted after expiry; no default admin credentials exist.</li>
+<li>Deleting an account removes all associated data after re-authentication and the grace period.</li>
+<li>After exceeding the login-attempt limit, further attempts are blocked temporarily.</li>
+<li>A social sign-up still requires date of birth and health-flag onboarding before targets are generated.</li>
+</ol>
+<hr>
+<h2>10. Milestones (Suggested)</h2>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Deliverable</th>
+<th>Duration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Schema changes, <code>Session</code> table, hashed refresh tokens, rotation and reuse detection</td>
+<td>1 week</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Web cookie/memory token model, CSRF, client type handling, device list</td>
+<td>1 week</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Email provider, verification, password reset, rate limits, audit log</td>
+<td>1–2 weeks</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Google login and account linking rules</td>
+<td>1 week</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Demo mode hardening, account deletion and export</td>
+<td>1 week</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Security testing, ASVS checklist, performance tuning</td>
+<td>1 week</td>
+</tr>
+<tr>
+<td>7 (mobile)</td>
+<td>Secure storage, Universal/App Links, Apple Sign-In, biometrics, store compliance</td>
+<td>2 weeks</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr>
+<h2>11. Risks and Open Items</h2>
+<div class="md-table" role="region" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Risk / item</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Token theft via XSS</td>
+<td>httpOnly cookie, memory-only access token, strict CSP</td>
+</tr>
+<tr>
+<td>Account takeover via email linking</td>
+<td>Verified-email-only linking, explicit link flow</td>
+</tr>
+<tr>
+<td>Email provider limits or outages</td>
+<td>Queue and retry, monitor quotas, consider a paid tier before launch</td>
+</tr>
+<tr>
+<td>Store policy changes (Apple, Google)</td>
+<td>Re-check guidelines before each release</td>
+</tr>
+<tr>
+<td>Argon2 cost on small servers</td>
+<td>Benchmark and tune parameters; avoid blocking the event loop</td>
+</tr>
+<tr>
+<td>Free-tier assumptions</td>
+<td>Verify provider pricing and quotas before relying on them</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2>12. Future Enhancements</h2>
+<p>Passkeys (WebAuthn), TOTP two-factor authentication, step-up authentication for sensitive actions, risk-based login alerts, enterprise SSO.</p>
+
+</body></html>

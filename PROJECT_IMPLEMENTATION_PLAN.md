@@ -224,17 +224,35 @@ d:/Projects/Nutrifit/
     - Essential foods & supplements (whey, creatine, oats, eggs, rice, tofu, etc.).
     - Standard workout templates (Full-body 3x, PPL 6x, Upper/Lower 4x, Running).
 
-### Phase 2: Authentication, Profile Onboarding & Scientific Target Engine
+### Phase 2: Authentication, Mobile Readiness & Security Engine (COMPLETED)
 - **Deliverables:**
-  - JWT auth flow with Argon2 password hashing and `httpOnly` secure cookies.
-  - Profile onboarding API & form capturing age, sex, height, weight, activity level, and diet preferences.
-  - Implementation of **Mifflin-St Jeor** formula:
-    - Men: $10W + 6.25H - 5A + 5$
-    - Women: $10W + 6.25H - 5A - 161$
-  - Calculation of **TDEE** via activity multiplier ($1.2$ to $1.9$).
-  - Goal adjustments: Fat loss ($-20\%$ with safety calorie floor), Muscle gain ($+10-15\%$), Maintenance ($0\%$).
-  - AMDR macro split: Protein ($1.6-2.2\text{ g/kg}$), Fat ($20-35\%$), Carbs (remainder).
-  - Target lookup from `NutrientReference` and manual override support (`isManual` flag + reset option).
+  - **Cross-Platform Dual Client Support:**
+    - Web client: In-memory access token + `httpOnly` secure refresh cookie (zero `localStorage` storage to eliminate XSS token theft).
+    - Mobile client (`X-Client: mobile`): Bearer access token + response-body refresh token for secure device keychain / Keystore storage.
+  - **Prisma Schema & Neon PostgreSQL Models:**
+    - `Session` model with family tracking (`familyId`), device tagging (`WEB` | `MOBILE`), device labels, IP anonymization, and rotation generation counters.
+    - `OAuthAccount`, `EmailVerificationToken`, `PasswordResetToken`, and `AuditLog` models.
+  - **Backend Security & Token Rotation Engine:**
+    - Argon2id password hashing with anti-enumeration responses on register/login/recovery.
+    - 256-bit opaque refresh tokens hashed with SHA-256 in database.
+    - Family-based token reuse detection: replaying a revoked/rotated token immediately revokes the entire token family.
+    - IP hashing with static salt for GDPR/privacy compliance.
+  - **Password Recovery & Verification (AR-4, AR-5):**
+    - Single-use hashed reset tokens delivered via URL fragment (`#token=...`) to avoid Referer header leakage.
+    - Password reset immediately invalidates all active user sessions across all devices (AR-5.4).
+    - Email verification service with Resend / Brevo support and dev console fallback.
+  - **Sandbox / Demo Session Mode (AR-6):**
+    - Instant 24-hour isolated demo session (`POST /api/auth/demo`) for friction-free product exploration without account creation.
+  - **Google OAuth Integration (AR-3):**
+    - Unified `POST /api/auth/oauth/google` endpoint verifying Google ID tokens with client ID whitelisting.
+    - Verified-email-only auto-linking rule (AR-3.3) to prevent account hijacking.
+    - Unlinking safety guard (AR-3.5) preventing removal of the only login method.
+    - Frontend `GoogleSignInButton` with Google Identity Services and graceful unconfigured fallback.
+  - **Active Devices & Session Management (AR-2.8):**
+    - `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id`, and `POST /api/auth/logout-all`.
+    - Modern `ActiveSessionsModal` UI displaying device type, browser/OS label, last active time, and revoke controls.
+  - **Unit & Integration Test Coverage:**
+    - 39 automated tests covering crypto utils, session rotation, reuse detection, password recovery, anti-enumeration, and OAuth flows.
 
 ### Phase 3: Food Database, Custom Meals & Meal Logging Engine
 - **Deliverables:**

@@ -15,6 +15,11 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
   GEMINI_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
+  GROQ_API_KEY: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_ID_WEB: z.string().optional(),
+  GOOGLE_CLIENT_ID_IOS: z.string().optional(),
+  GOOGLE_CLIENT_ID_ANDROID: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -41,4 +46,5 @@ export const env = parsed.success
       JWT_REFRESH_EXPIRY: '7d',
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      GROQ_API_KEY: process.env.GROQ_API_KEY,
     };

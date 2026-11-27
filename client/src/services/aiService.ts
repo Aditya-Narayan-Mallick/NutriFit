@@ -62,13 +62,30 @@ export interface WorkoutAdviceResponse {
   substitutions: Array<{ muscleGroup: string; recommendation: string }>;
 }
 
+export interface ChatAdvisorResponse {
+  reply: string;
+  userContextSnapshot: {
+    caloriesTarget: number;
+    caloriesConsumed: number;
+    proteinTarget: number;
+    proteinConsumed: number;
+    carbsTarget: number;
+    carbsConsumed: number;
+    fatTarget: number;
+    fatConsumed: number;
+    dietType: string;
+    goal: string;
+  };
+  suggestedFollowUps: string[];
+}
+
 export const aiService = {
   async parseMeal(text: string, mealId?: string): Promise<ParseMealResponse> {
     return api.post<ParseMealResponse>('/ai/parse-meal', { text, mealId });
   },
 
-  async analyzePlatePhoto(data: { imageDescription?: string; imageBase64?: string; fileName?: string }): Promise<VisionNutritionResponse> {
-    return api.post<VisionNutritionResponse>('/ai/vision-nutrition', data);
+  async analyzePlatePhoto(data: { imageDescription?: string; imageBase64?: string; mimeType?: string; fileName?: string }): Promise<VisionNutritionResponse> {
+    return api.post<VisionNutritionResponse>('/ai/vision-nutrition', data, { timeoutMs: 35000 });
   },
 
   async getNutrientAdvice(days = 7): Promise<{ analysisDays: number; dietType: string; recommendations: NutrientGapRecommendation[] }> {
@@ -77,5 +94,12 @@ export const aiService = {
 
   async getWorkoutAdvice(data: { fatigueLevel: string; sorenessMuscles?: string[]; missedDays?: number }): Promise<WorkoutAdviceResponse> {
     return api.post<WorkoutAdviceResponse>('/ai/workout-advisor', data);
+  },
+
+  async chatAdvisor(
+    message: string,
+    history: Array<{ role: 'user' | 'assistant' | 'model'; content: string }> = []
+  ): Promise<ChatAdvisorResponse> {
+    return api.post<ChatAdvisorResponse>('/ai/chat', { message, history }, { timeoutMs: 25000 });
   },
 };

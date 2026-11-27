@@ -13,6 +13,11 @@ export interface GeneratePlanOptions {
   injuries?: string[];
   sessionDurationMin?: number;
   weekStart: Date;
+  customDays?: Array<{
+    name: string;
+    dayOffset?: number;
+    blank?: boolean;
+  }>;
 }
 
 interface SlotRequirement {
@@ -44,6 +49,7 @@ export async function generateACSMWorkoutPlan(opts: GeneratePlanOptions) {
     injuries = [],
     sessionDurationMin = 45,
     weekStart,
+    customDays,
   } = opts;
 
   let userWeightKg = 70.0;
@@ -136,7 +142,77 @@ export async function generateACSMWorkoutPlan(opts: GeneratePlanOptions) {
       ? '8-12'
       : '10-12';
 
-  if (daysPerWeek <= 3) {
+  if (customDays && customDays.length > 0) {
+    dayBlueprints = customDays.map((cd, idx) => {
+      const dayOffset = cd.dayOffset != null ? cd.dayOffset : idx;
+      if (cd.blank) {
+        return {
+          dayOffset,
+          name: cd.name,
+          slots: [],
+        };
+      }
+
+      const lower = cd.name.toLowerCase();
+      let slots: SlotRequirement[] = [];
+
+      if (lower.includes('push') || lower.includes('chest')) {
+        slots = [
+          { subPartNameKeywords: ['Mid Chest', 'CHEST'], pattern: MovementPattern.PUSH, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 120 },
+          { subPartNameKeywords: ['Anterior Deltoid', 'Upper Chest', 'SHOULDERS'], pattern: MovementPattern.PUSH, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 90 },
+          { subPartNameKeywords: ['Lateral Deltoid', 'SHOULDERS'], targetSets: 4, targetReps: '12-15', restSec: 60 },
+          { subPartNameKeywords: ['Triceps', 'ARMS'], targetSets: 3, targetReps: '10-12', restSec: 60 },
+        ];
+      } else if (lower.includes('pull') || lower.includes('back')) {
+        slots = [
+          { subPartNameKeywords: ['Latissimus', 'BACK'], pattern: MovementPattern.PULL, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 120 },
+          { subPartNameKeywords: ['Mid/Lower Trapezius', 'Rhomboids', 'BACK'], pattern: MovementPattern.PULL, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 90 },
+          { subPartNameKeywords: ['Posterior Deltoid', 'SHOULDERS'], targetSets: 3, targetReps: '12-15', restSec: 60 },
+          { subPartNameKeywords: ['Biceps', 'ARMS'], targetSets: 3, targetReps: '10-12', restSec: 60 },
+        ];
+      } else if (lower.includes('leg') || lower.includes('lower') || lower.includes('quad')) {
+        slots = [
+          { subPartNameKeywords: ['Quadriceps', 'LEGS'], pattern: MovementPattern.SQUAT, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 150 },
+          { subPartNameKeywords: ['Hamstrings', 'LEGS'], pattern: MovementPattern.HINGE, targetSets: defaultSets, targetReps: repRange, restSec: 90 },
+          { subPartNameKeywords: ['Calves', 'LEGS'], targetSets: 4, targetReps: '12-15', restSec: 60 },
+          { subPartNameKeywords: ['Rectus Abdominis', 'CORE'], targetSets: 3, targetReps: '15', restSec: 60 },
+        ];
+      } else if (lower.includes('upper')) {
+        slots = [
+          { subPartNameKeywords: ['Mid Chest', 'CHEST'], pattern: MovementPattern.PUSH, isCompound: true, targetSets: defaultSets, targetReps: '8-10', restSec: 120 },
+          { subPartNameKeywords: ['Latissimus', 'BACK'], pattern: MovementPattern.PULL, isCompound: true, targetSets: defaultSets, targetReps: '8-10', restSec: 120 },
+          { subPartNameKeywords: ['Lateral Deltoid', 'SHOULDERS'], targetSets: 3, targetReps: '12-15', restSec: 60 },
+          { subPartNameKeywords: ['Triceps', 'ARMS'], targetSets: 3, targetReps: '10-12', restSec: 60 },
+          { subPartNameKeywords: ['Biceps', 'ARMS'], targetSets: 3, targetReps: '10-12', restSec: 60 },
+        ];
+      } else if (lower.includes('shoulder') || lower.includes('arm')) {
+        slots = [
+          { subPartNameKeywords: ['Anterior Deltoid', 'SHOULDERS'], pattern: MovementPattern.PUSH, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 90 },
+          { subPartNameKeywords: ['Lateral Deltoid', 'SHOULDERS'], targetSets: 4, targetReps: '12-15', restSec: 60 },
+          { subPartNameKeywords: ['Biceps', 'ARMS'], targetSets: 4, targetReps: '10-12', restSec: 60 },
+          { subPartNameKeywords: ['Triceps', 'ARMS'], targetSets: 4, targetReps: '10-12', restSec: 60 },
+        ];
+      } else if (lower.includes('cardio') || lower.includes('hiit') || lower.includes('conditioning')) {
+        slots = [
+          { subPartNameKeywords: ['Cardio', 'LEGS', 'CORE'], targetSets: 4, targetReps: '15-20', restSec: 45 },
+          { subPartNameKeywords: ['Calves', 'LEGS'], targetSets: 3, targetReps: '15-20', restSec: 45 },
+        ];
+      } else {
+        slots = [
+          { subPartNameKeywords: ['Quadriceps', 'LEGS'], pattern: MovementPattern.SQUAT, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 120 },
+          { subPartNameKeywords: ['Mid Chest', 'CHEST'], pattern: MovementPattern.PUSH, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 120 },
+          { subPartNameKeywords: ['Latissimus', 'BACK'], pattern: MovementPattern.PULL, isCompound: true, targetSets: defaultSets, targetReps: repRange, restSec: 90 },
+          { subPartNameKeywords: ['Rectus Abdominis', 'CORE'], pattern: MovementPattern.CORE, targetSets: 3, targetReps: '12-15', restSec: 60 },
+        ];
+      }
+
+      return {
+        dayOffset,
+        name: cd.name,
+        slots,
+      };
+    });
+  } else if (daysPerWeek <= 3) {
     dayBlueprints = [
       {
         dayOffset: 0,

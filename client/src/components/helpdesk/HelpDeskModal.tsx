@@ -214,7 +214,7 @@ export const HelpDeskModal: React.FC<HelpDeskModalProps> = ({ isOpen, onClose })
                       ) : (
                         <span className="flex items-center space-x-1">
                           <Lock className="w-3 h-3 inline mr-1" />
-                          Strict Privacy: Your biometric weights, calorie numbers, and personal meal entries remain 100% hidden and confidential.
+                          Unshared: Biometric weights, calorie logs, and personal meal entries are not attached to this ticket.
                         </span>
                       )}
                     </p>
@@ -289,7 +289,7 @@ export const HelpDeskModal: React.FC<HelpDeskModalProps> = ({ isOpen, onClose })
                           </span>
                         ) : (
                           <span className="text-content-tertiary flex items-center">
-                            <Lock className="w-3 h-3 mr-1" /> Strict Privacy Mode
+                            <Lock className="w-3 h-3 mr-1" /> Telemetry Excluded
                           </span>
                         )}
                       </span>
@@ -324,7 +324,7 @@ export const HelpDeskModal: React.FC<HelpDeskModalProps> = ({ isOpen, onClose })
         <div className="pt-2 border-t border-border-subtle flex items-center justify-between text-[10px] text-content-tertiary">
           <span className="flex items-center space-x-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>End-to-end encrypted user privacy architecture</span>
+            <span>Direct support inquiry channel</span>
           </span>
           <span>Response time: ~2-4 hours</span>
         </div>

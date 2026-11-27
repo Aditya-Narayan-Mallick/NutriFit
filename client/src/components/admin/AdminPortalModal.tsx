@@ -148,11 +148,11 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
             <h2 className="text-xl font-bold flex items-center space-x-2">
               <span>NutriFit Administrative Operations</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-semibold border border-purple-500/30">
-                PRIVACY-FIRST ADMIN
+                SYSTEM ADMINISTRATION
               </span>
             </h2>
             <p className="text-xs text-content-secondary">
-              User oversight, privacy-safe Help Desk inquiries, system telemetry & verified food catalog
+              User oversight, Help Desk inquiries, system telemetry & verified food catalog
             </p>
           </div>
         </div>
@@ -166,7 +166,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
             }`}
           >
             <Users className="w-3.5 h-3.5 text-purple-400" />
-            <span>Users & Privacy</span>
+            <span>Users & Accounts</span>
           </button>
           <button
             onClick={() => { setTab('helpdesk'); setSelectedTicket(null); }}
@@ -211,13 +211,13 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
           {/* TAB 1: USERS & PRIVACY OVERVIEW */}
           {tab === 'users' && (
             <div className="space-y-4">
-              {/* Privacy Banner */}
+              {/* Data Segregation Banner */}
               <div className="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-start space-x-3 text-xs">
                 <ShieldCheck className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
-                  <span className="font-bold text-purple-300">Privacy Safeguard Guarantee:</span>
+                  <span className="font-bold text-purple-300">User Data Segregation:</span>
                   <p className="text-content-secondary text-[11px] leading-relaxed">
-                    User health data operates under strict row-level isolation. Administrators can view registration status, join dates, and helpdesk requests, but personal calorie numbers, weights, and detailed workout telemetry are never exposed without explicit user consent.
+                    User records are segmented by account. Administrators can view registration status, join dates, and helpdesk requests, while detailed personal logs remain attached to each individual user account.
                   </p>
                 </div>
               </div>
@@ -239,18 +239,18 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
                   <div className="text-[10px] text-content-tertiary mt-0.5">Pending response</div>
                 </div>
                 <div className="p-4 bg-app-bg rounded-xl border border-border-subtle">
-                  <div className="text-[11px] text-content-secondary uppercase font-bold">Biometric Privacy</div>
+                  <div className="text-[11px] text-content-secondary uppercase font-bold">Telemetry Status</div>
                   <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
-                    100%
+                    Active
                   </div>
-                  <div className="text-[10px] text-content-tertiary mt-0.5">Zero-knowledge isolated</div>
+                  <div className="text-[10px] text-content-tertiary mt-0.5">System metrics normal</div>
                 </div>
               </div>
 
               {/* Users Directory Table */}
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-content-secondary">
-                  User Directory (Privacy-Redacted View)
+                  User Directory (Summary View)
                 </h3>
                 <div className="border border-border-subtle rounded-xl overflow-hidden bg-app-bg">
                   <table className="w-full text-left text-xs">
@@ -426,7 +426,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
                             ) : (
                               <>
                                 <Lock className="w-3.5 h-3.5 text-amber-400" />
-                                <span className="text-amber-400">Privacy Restricted (No Telemetry Shared)</span>
+                                <span className="text-amber-400">Telemetry Excluded (Default)</span>
                               </>
                             )}
                           </span>
@@ -453,7 +453,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({ isOpen, onCl
                           </div>
                         ) : (
                           <p className="text-[11px] text-content-tertiary">
-                            🔒 User opted for strict privacy mode. No calorie numbers, weight measurements, or raw meal logs are accessible.
+                            User opted not to attach telemetry summary to this inquiry.
                           </p>
                         )}
                       </div>

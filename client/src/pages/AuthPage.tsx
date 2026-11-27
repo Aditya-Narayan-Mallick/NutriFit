@@ -1,93 +1,77 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Flame, 
   Dumbbell, 
-  Sparkles, 
   Check, 
   X, 
-  Lock, 
   Eye, 
   EyeOff, 
   LogIn, 
   UserPlus, 
   ArrowRight, 
-  Zap, 
-  ShieldCheck, 
   TrendingUp, 
   Utensils, 
-  Activity
+  Activity,
+  AlertCircle,
+  Target,
+  Sparkles,
+  KeyRound,
+  CheckCircle2,
+  ArrowLeft
 } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
-
-// Interactive Preview Mock Data
-interface MealPreset {
-  id: string;
-  name: string;
-  query: string;
-  tag: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fats: number;
-}
-
-const PRESET_MEALS: MealPreset[] = [
-  {
-    id: 'breakfast',
-    name: 'Avocado Toast & Eggs',
-    query: '2 slices sourdough, 1 avocado, 2 poached eggs',
-    tag: 'Breakfast',
-    calories: 480,
-    protein: 22,
-    carbs: 44,
-    fats: 24,
-  },
-  {
-    id: 'lunch',
-    name: 'Salmon & Jasmine Rice',
-    query: '180g grilled salmon, 1 cup rice, steamed broccoli',
-    tag: 'High Protein',
-    calories: 610,
-    protein: 44,
-    carbs: 52,
-    fats: 22,
-  },
-  {
-    id: 'shake',
-    name: 'Protein Shake & Banana',
-    query: '1 scoop whey protein, 1 banana, 300ml oat milk',
-    tag: 'Post-Workout',
-    calories: 360,
-    protein: 34,
-    carbs: 46,
-    fats: 6,
-  },
-];
+import { authService } from '../services/authService';
+import { LegalModal } from '../components/legal/LegalModal';
+import { checkEmailTypo } from '../utils/emailValidator';
+import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { EmailOtpModal } from '../components/auth/EmailOtpModal';
 
 export const AuthPage: React.FC = () => {
+  const [viewMode, setViewMode] = useState<'auth' | 'forgot' | 'reset'>('auth');
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<'terms' | 'privacy' | 'support'>('terms');
+  const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [showOtpModal, setShowOtpModal] = useState(false);
 
-  // Interactive Live Preview State
-  const [previewTab, setPreviewTab] = useState<'meal' | 'workout' | 'targets'>('meal');
-  const [selectedMeal, setSelectedMeal] = useState<MealPreset>(PRESET_MEALS[0]);
-  const [customInput, setCustomInput] = useState(PRESET_MEALS[0].query);
-  
-  // Interactive Workout Tracker State
-  const [workoutSets, setWorkoutSets] = useState([
-    { id: 1, set: 1, weight: 80, reps: 10, done: true },
-    { id: 2, set: 2, weight: 85, reps: 8, done: true },
-    { id: 3, set: 3, weight: 87.5, reps: 6, done: false },
-  ]);
+  const { login, register, demoLogin, googleLogin } = useAuthStore();
 
-  // Interactive Targets State
-  const [targetMode, setTargetMode] = useState<'training' | 'rest'>('training');
+  // URL fragment detector for reset-password and verify-email (#token=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    const pathname = window.location.pathname.toLowerCase();
+    const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+    const tokenFromHash = hashParams.get('token');
 
-  const { login, register, demoLogin } = useAuthStore();
+    if (pathname.includes('/verify-email') && tokenFromHash) {
+      setLoading(true);
+      authService.verifyEmail(tokenFromHash)
+        .then((res) => {
+          setInfoMessage(res.message || 'Email verified successfully! You may now sign in.');
+          setViewMode('auth');
+          setIsLoginMode(true);
+        })
+        .catch((err) => {
+          setErrorMessage(err.message || 'Failed to verify email address. The link may have expired.');
+        })
+        .finally(() => setLoading(false));
+    } else if ((pathname.includes('/reset-password') || pathname.includes('/auth/reset')) && tokenFromHash) {
+      setResetToken(tokenFromHash);
+      setViewMode('reset');
+    }
+  }, []);
+
+  // Smart email domain typo detector
+  const emailTypo = useMemo(() => checkEmailTypo(email), [email]);
 
   // Password criteria check
   const passwordCriteria = useMemo(() => {
@@ -120,55 +104,85 @@ export const AuthPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
+    setInfoMessage('');
     setLoading(true);
 
     try {
+      setIsAlreadyRegistered(false);
+
+      if (viewMode === 'forgot') {
+        const res = await authService.forgotPassword(email.trim());
+        setInfoMessage(res.message || 'If an account exists with this email address, a password reset link has been sent.');
+        return;
+      }
+
+      if (viewMode === 'reset') {
+        if (entropyScore < 5) {
+          setErrorMessage('Password must satisfy all complexity criteria (8+ chars, upper, lower, number, special).');
+          return;
+        }
+        const res = await authService.resetPassword(resetToken, password);
+        setInfoMessage(res.message || 'Password successfully reset! Please sign in with your new password.');
+        setViewMode('auth');
+        setIsLoginMode(true);
+        setPassword('');
+        return;
+      }
+
+      // Enforce correction if domain has an obvious typo
+      if (emailTypo.hasTypo && emailTypo.isEnforcedCorrection) {
+        setErrorMessage(`Please check your email domain. Did you mean ${emailTypo.suggestedEmail}?`);
+        return;
+      }
+
       if (isLoginMode) {
         await login(email.trim(), password);
       } else {
+        if (!agreedToTerms) {
+          setErrorMessage('Please agree to the Terms of Service and Privacy Policy to create your account.');
+          return;
+        }
         if (entropyScore < 5) {
           setErrorMessage('Password must satisfy all complexity criteria (8+ chars, upper, lower, number, special).');
-          setLoading(false);
           return;
         }
         await register(email.trim(), password);
+        setShowOtpModal(true);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Authentication failed. Please verify credentials.');
+      if (err.code === 'EMAIL_NOT_VERIFIED') {
+        setShowOtpModal(true);
+        return;
+      }
+
+      const isDuplicate = 
+        err.code === 'EMAIL_ALREADY_EXISTS' || 
+        (err.message && /already exists|already signed up|already registered/i.test(err.message));
+
+      if (isDuplicate) {
+        setIsAlreadyRegistered(true);
+        setErrorMessage('This email is already signed up. Please log in to your account.');
+      } else {
+        setIsAlreadyRegistered(false);
+        setErrorMessage(err.message || 'Authentication failed. Please verify credentials.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickDemo = async () => {
-    setLoading(true);
+  const handleDemoClick = async () => {
     setErrorMessage('');
+    setInfoMessage('');
+    setLoading(true);
     try {
       await demoLogin();
     } catch (err: any) {
-      setErrorMessage(err.message || 'Demo login failed');
+      setErrorMessage(err?.message || 'Could not launch sandbox session. Please try again.');
     } finally {
       setLoading(false);
     }
   };
-
-  const handleSelectMeal = (meal: MealPreset) => {
-    setSelectedMeal(meal);
-    setCustomInput(meal.query);
-  };
-
-  const toggleWorkoutSet = (id: number) => {
-    setWorkoutSets(prev => 
-      prev.map(s => s.id === id ? { ...s, done: !s.done } : s)
-    );
-  };
-
-  // Workout live volume computation
-  const totalVolume = useMemo(() => {
-    return workoutSets
-      .filter(s => s.done)
-      .reduce((sum, s) => sum + s.weight * s.reps, 0);
-  }, [workoutSets]);
 
   return (
     <div className="min-h-screen bg-[#090D16] text-slate-100 flex flex-col justify-between selection:bg-blue-600 selection:text-white relative overflow-hidden font-sans">
@@ -196,27 +210,14 @@ export const AuthPage: React.FC = () => {
             </span>
           </div>
         </div>
-
-        <div className="flex items-center space-x-3">
-          <button
-            onClick={handleQuickDemo}
-            disabled={loading}
-            className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-300 hover:text-white transition-all text-xs font-semibold cursor-pointer active:scale-95"
-          >
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>Try 1-Click Demo</span>
-          </button>
-        </div>
       </header>
 
       {/* Main Content Split */}
       <main className="relative z-10 max-w-7xl w-full mx-auto px-6 py-6 lg:py-10 flex-1 flex items-center">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center w-full">
           
-          {/* LEFT COLUMN: Clean Hero & Dynamic Interactive Playground */}
+          {/* LEFT COLUMN: Clean Hero & Value Highlights */}
           <div className="lg:col-span-7 space-y-6">
-            
-            {/* Hero Copy */}
             <div className="space-y-4">
               <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold">
                 <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
@@ -236,7 +237,7 @@ export const AuthPage: React.FC = () => {
             </div>
 
             {/* Quick 3 Value Highlights */}
-            <div className="grid grid-cols-3 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 pt-1">
               <div className="p-3 rounded-xl bg-slate-900/40 border border-slate-800/80 backdrop-blur-sm">
                 <div className="text-blue-400 mb-1 flex items-center space-x-1.5 font-semibold text-xs">
                   <Utensils className="w-3.5 h-3.5" />
@@ -259,397 +260,286 @@ export const AuthPage: React.FC = () => {
 
               <div className="p-3 rounded-xl bg-slate-900/40 border border-slate-800/80 backdrop-blur-sm">
                 <div className="text-indigo-400 mb-1 flex items-center space-x-1.5 font-semibold text-xs">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>100% Private</span>
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Daily Clarity</span>
                 </div>
                 <div className="text-[11px] text-slate-400 leading-tight">
-                  Encrypted logs. No ads or data sharing.
+                  Clear visual targets for nutrition & workouts.
                 </div>
               </div>
             </div>
 
-            {/* DYNAMIC INTERACTIVE PLAYGROUND WIDGET */}
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 shadow-xl backdrop-blur-md space-y-4">
-              
-              {/* Interactive Tabs Header */}
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-                <div className="flex items-center space-x-2">
-                  <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Try It Live</span>
-                  </span>
-                </div>
-
-                <div className="flex p-0.5 bg-slate-950/80 rounded-xl border border-slate-800 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTab('meal')}
-                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
-                      previewTab === 'meal'
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Utensils className="w-3 h-3" />
-                    <span>Fast Meal Log</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTab('workout')}
-                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
-                      previewTab === 'workout'
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Dumbbell className="w-3 h-3" />
-                    <span>Workout Sets</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTab('targets')}
-                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer ${
-                      previewTab === 'targets'
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Activity className="w-3 h-3" />
-                    <span>Daily Targets</span>
-                  </button>
-                </div>
+            {/* PLATFORM FEATURE SHOWCASE */}
+            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-md space-y-5">
+              <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-2">
+                  <Activity className="w-4 h-4 text-blue-400" />
+                  <span>Platform Highlights</span>
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium">Built for longevity</span>
               </div>
 
-              {/* TAB 1: FAST MEAL LOG DEMO */}
-              {previewTab === 'meal' && (
-                <div className="space-y-3.5 animate-fadeIn">
-                  {/* Preset Pills */}
-                  <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs">
-                    <span className="text-slate-500 text-[11px] whitespace-nowrap">Click sample:</span>
-                    {PRESET_MEALS.map((meal) => (
-                      <button
-                        key={meal.id}
-                        type="button"
-                        onClick={() => handleSelectMeal(meal)}
-                        className={`px-2.5 py-1 rounded-lg border text-xs whitespace-nowrap transition-all cursor-pointer ${
-                          selectedMeal.id === meal.id
-                            ? 'bg-blue-600/20 border-blue-500/50 text-blue-300 font-semibold'
-                            : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {meal.name}
-                      </button>
-                    ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+                  <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
+                    <Utensils className="w-4 h-4" />
                   </div>
-
-                  {/* Simulated Natural Language Input Bar */}
-                  <div className="relative">
-                    <input
-                      type="text"
-                      readOnly
-                      value={customInput}
-                      className="w-full bg-slate-950/90 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none pr-28 select-none"
-                    />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center space-x-1 px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold">
-                      <Check className="w-3 h-3" />
-                      <span>Parsed in 0.1s</span>
-                    </div>
-                  </div>
-
-                  {/* Dynamic Macro Cards */}
-                  <div className="grid grid-cols-4 gap-2 pt-1">
-                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center">
-                      <div className="text-[10px] uppercase font-bold text-slate-500">Calories</div>
-                      <div className="text-base font-extrabold text-blue-400 mt-0.5">
-                        {selectedMeal.calories} <span className="text-[10px] font-normal text-slate-400">kcal</span>
-                      </div>
-                      <div className="w-full bg-slate-800 h-1 rounded-full mt-1.5 overflow-hidden">
-                        <div 
-                          className="bg-blue-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${Math.min(100, (selectedMeal.calories / 800) * 100)}%` }} 
-                        />
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center">
-                      <div className="text-[10px] uppercase font-bold text-slate-500">Protein</div>
-                      <div className="text-base font-extrabold text-emerald-400 mt-0.5">
-                        {selectedMeal.protein} <span className="text-[10px] font-normal text-slate-400">g</span>
-                      </div>
-                      <div className="w-full bg-slate-800 h-1 rounded-full mt-1.5 overflow-hidden">
-                        <div 
-                          className="bg-emerald-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${Math.min(100, (selectedMeal.protein / 60) * 100)}%` }} 
-                        />
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center">
-                      <div className="text-[10px] uppercase font-bold text-slate-500">Carbs</div>
-                      <div className="text-base font-extrabold text-amber-400 mt-0.5">
-                        {selectedMeal.carbs} <span className="text-[10px] font-normal text-slate-400">g</span>
-                      </div>
-                      <div className="w-full bg-slate-800 h-1 rounded-full mt-1.5 overflow-hidden">
-                        <div 
-                          className="bg-amber-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${Math.min(100, (selectedMeal.carbs / 70) * 100)}%` }} 
-                        />
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center">
-                      <div className="text-[10px] uppercase font-bold text-slate-500">Fats</div>
-                      <div className="text-base font-extrabold text-purple-400 mt-0.5">
-                        {selectedMeal.fats} <span className="text-[10px] font-normal text-slate-400">g</span>
-                      </div>
-                      <div className="w-full bg-slate-800 h-1 rounded-full mt-1.5 overflow-hidden">
-                        <div 
-                          className="bg-purple-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${Math.min(100, (selectedMeal.fats / 35) * 100)}%` }} 
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <h4 className="text-sm font-bold text-white">Natural Language Meals</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Log whole meals using everyday sentences. AI extracts calories and macros in milliseconds.
+                  </p>
                 </div>
-              )}
 
-              {/* TAB 2: WORKOUT SETS DEMO */}
-              {previewTab === 'workout' && (
-                <div className="space-y-3 animate-fadeIn">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-white">Barbell Bench Press</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Chest & Triceps</span>
-                    </div>
-                    <div className="text-[11px] font-mono text-emerald-400 font-bold">
-                      Session Volume: {totalVolume.toLocaleString()} kg
-                    </div>
+                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                    <Target className="w-4 h-4" />
                   </div>
-
-                  {/* Interactive Set Rows */}
-                  <div className="space-y-1.5">
-                    {workoutSets.map((s) => (
-                      <div
-                        key={s.id}
-                        onClick={() => toggleWorkoutSet(s.id)}
-                        className={`flex items-center justify-between p-2 rounded-xl border text-xs cursor-pointer transition-all ${
-                          s.done
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-slate-200'
-                            : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center space-x-3">
-                          <span className="w-5 h-5 rounded-md bg-slate-800 flex items-center justify-center font-bold text-[10px]">
-                            {s.set}
-                          </span>
-                          <span className="font-semibold">{s.weight} kg × {s.reps} reps</span>
-                          {s.id === 3 && (
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                              PR Attempt
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center space-x-2">
-                          <span className="text-[10px] text-slate-500 font-mono">{s.weight * s.reps} kg</span>
-                          <div className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                            s.done ? 'bg-emerald-500 text-white' : 'border border-slate-700 bg-slate-900'
-                          }`}>
-                            {s.done && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between text-[11px]">
-                    <span className="text-slate-400">Click any set above to toggle completion</span>
-                    <span className="text-emerald-400 font-semibold flex items-center space-x-1">
-                      <TrendingUp className="w-3 h-3" />
-                      <span>+5% volume vs last week</span>
-                    </span>
-                  </div>
+                  <h4 className="text-sm font-bold text-white">Scientific Macro Targets</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Personalized AMDR targets and TDEE calculations adapted dynamically to your goals.
+                  </p>
                 </div>
-              )}
 
-              {/* TAB 3: DAILY TARGETS DEMO */}
-              {previewTab === 'targets' && (
-                <div className="space-y-3 animate-fadeIn">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Target Mode:</span>
-                    <div className="flex p-0.5 bg-slate-950 rounded-lg border border-slate-800 text-[11px] font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setTargetMode('training')}
-                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                          targetMode === 'training'
-                            ? 'bg-blue-600 text-white font-bold'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Training Day
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTargetMode('rest')}
-                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                          targetMode === 'rest'
-                            ? 'bg-blue-600 text-white font-bold'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Rest Day
-                      </button>
-                    </div>
+                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                    <Dumbbell className="w-4 h-4" />
                   </div>
-
-                  {/* Target Values */}
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-300 font-semibold">Daily Calorie Target</span>
-                      <span className="text-sm font-extrabold text-blue-400 font-mono">
-                        {targetMode === 'training' ? '2,450 kcal' : '2,100 kcal'}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div>
-                        <div className="flex justify-between text-[10px] text-slate-400 mb-1">
-                          <span>Protein ({targetMode === 'training' ? '170g' : '155g'})</span>
-                          <span className="text-emerald-400 font-semibold">94%</span>
-                        </div>
-                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                          <div className="bg-emerald-500 h-full rounded-full transition-all duration-500 w-[94%]" />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-[10px] text-slate-400 mb-1">
-                          <span>Carbohydrates ({targetMode === 'training' ? '280g' : '190g'})</span>
-                          <span className="text-amber-400 font-semibold">88%</span>
-                        </div>
-                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                          <div className="bg-amber-500 h-full rounded-full transition-all duration-500 w-[88%]" />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-[10px] text-slate-400 mb-1">
-                          <span>Fats ({targetMode === 'training' ? '65g' : '65g'})</span>
-                          <span className="text-purple-400 font-semibold">90%</span>
-                        </div>
-                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                          <div className="bg-purple-500 h-full rounded-full transition-all duration-500 w-[90%]" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <h4 className="text-sm font-bold text-white">Progressive Overload</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Track set volume, RPE, and auto-calculated tonnage to ensure steady strength progression.
+                  </p>
                 </div>
-              )}
 
+                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+                  <div className="w-8 h-8 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+                    <TrendingUp className="w-4 h-4" />
+                  </div>
+                  <h4 className="text-sm font-bold text-white">Multi-Device Sessions</h4>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Stay logged in securely across web and mobile with token rotation and active device controls.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Sleek, Clean Auth Card */}
-          <div className="lg:col-span-5 w-full">
-            <div className="bg-slate-900/85 border border-slate-800/90 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-2xl relative space-y-5">
+          {/* RIGHT COLUMN: Interactive Auth Card */}
+          <div className="lg:col-span-5 w-full max-w-md mx-auto">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative space-y-6">
               
-              {/* Segmented Mode Switcher */}
-              <div className="grid grid-cols-2 p-1 bg-slate-950/80 rounded-2xl border border-slate-800/80 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => { setIsLoginMode(true); setErrorMessage(''); }}
-                  className={`py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
-                    isLoginMode 
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' 
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Log In</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setIsLoginMode(false); setErrorMessage(''); }}
-                  className={`py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
-                    !isLoginMode 
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' 
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Sign Up</span>
-                </button>
-              </div>
+              {/* Tabs (Only in standard Auth mode) */}
+              {viewMode === 'auth' && (
+                <div className="grid grid-cols-2 p-1 bg-slate-950/80 border border-slate-800 rounded-2xl text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLoginMode(true);
+                      setErrorMessage('');
+                      setInfoMessage('');
+                    }}
+                    className={`py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
+                      isLoginMode 
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' 
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Log In</span>
+                  </button>
 
-              {/* Title Header */}
-              <div>
-                <h2 className="text-2xl font-bold text-white tracking-tight">
-                  {isLoginMode ? 'Welcome Back' : 'Create Your Account'}
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  {isLoginMode 
-                    ? 'Enter your credentials to access your dashboard.' 
-                    : 'Start tracking meals and workouts in seconds.'}
-                </p>
-              </div>
-
-              {/* Error Alert */}
-              {errorMessage && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-start space-x-2">
-                  <X className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{errorMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLoginMode(false);
+                      setErrorMessage('');
+                      setInfoMessage('');
+                    }}
+                    className={`py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
+                      !isLoginMode 
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' 
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Sign Up</span>
+                  </button>
                 </div>
               )}
 
-              {/* Authentication Form */}
-              <form onSubmit={handleSubmit} className="space-y-3.5">
-                <div>
-                  <label className="text-xs font-semibold text-slate-300 block mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
-                  />
-                </div>
+              {/* Title Header */}
+              <div>
+                {viewMode === 'auth' && (
+                  <>
+                    <h2 className="text-2xl font-bold text-white tracking-tight">
+                      {isLoginMode ? 'Welcome Back' : 'Create Your Account'}
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {isLoginMode 
+                        ? 'Enter your credentials to access your dashboard.' 
+                        : 'Start tracking meals and workouts in seconds.'}
+                    </p>
+                  </>
+                )}
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-300">
-                      Password
-                    </label>
-                    {isLoginMode && (
-                      <span className="text-[11px] text-slate-400 hover:text-blue-400 cursor-pointer transition-colors">
-                        Forgot password?
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all pr-10"
-                    />
+                {viewMode === 'forgot' && (
+                  <div className="space-y-1">
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setViewMode('auth');
+                        setErrorMessage('');
+                        setInfoMessage('');
+                      }}
+                      className="inline-flex items-center space-x-1.5 text-xs text-blue-400 hover:text-blue-300 font-medium mb-2 cursor-pointer transition-colors"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to Log In</span>
                     </button>
+                    <h2 className="text-2xl font-bold text-white tracking-tight flex items-center space-x-2">
+                      <KeyRound className="w-6 h-6 text-blue-400" />
+                      <span>Reset Password</span>
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Enter your email address and we'll send you a single-use recovery link.
+                    </p>
                   </div>
-                </div>
+                )}
 
-                {/* Password Strength Checklist (Sign Up Mode) */}
-                {!isLoginMode && (
+                {viewMode === 'reset' && (
+                  <div className="space-y-1">
+                    <h2 className="text-2xl font-bold text-white tracking-tight flex items-center space-x-2">
+                      <KeyRound className="w-6 h-6 text-emerald-400" />
+                      <span>New Password</span>
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Enter a new strong password to regain access to your account.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Success Info Alert */}
+              {infoMessage && (
+                <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-start space-x-2.5 animate-in fade-in duration-200 shadow-md shadow-emerald-950/20">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{infoMessage}</span>
+                </div>
+              )}
+
+              {/* Error Alert */}
+              {errorMessage && (
+                <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-in fade-in duration-200 shadow-md shadow-rose-950/20">
+                  <div className="flex items-start space-x-2.5">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{errorMessage}</span>
+                  </div>
+                  {isAlreadyRegistered && !isLoginMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsLoginMode(true);
+                        setErrorMessage('');
+                        setIsAlreadyRegistered(false);
+                      }}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-all shadow-md shadow-blue-600/30 cursor-pointer whitespace-nowrap self-start sm:self-auto shrink-0 active:scale-95"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Log In Instead</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Authentication / Password Reset Form */}
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                
+                {/* Email Input (Auth or Forgot Password mode) */}
+                {viewMode !== 'reset' && (
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setIsAlreadyRegistered(false);
+                      }}
+                      placeholder="you@example.com"
+                      className={`w-full bg-slate-950/80 border rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 transition-all ${
+                        emailTypo.hasTypo
+                          ? 'border-amber-500/60 focus:border-amber-400 focus:ring-amber-400/50'
+                          : 'border-slate-800 focus:border-blue-500 focus:ring-blue-500'
+                      }`}
+                    />
+                    {emailTypo.hasTypo && emailTypo.suggestedEmail && (
+                      <div className="mt-2 flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 animate-in fade-in slide-in-from-top-1 duration-200">
+                        <div className="flex items-center space-x-1.5 truncate">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="truncate">
+                            Did you mean <strong className="text-white font-semibold underline decoration-amber-400/50 underline-offset-2">{emailTypo.suggestedEmail}</strong>?
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmail(emailTypo.suggestedEmail!);
+                            setErrorMessage('');
+                          }}
+                          className="ml-2 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 transition-all cursor-pointer shadow-sm hover:shadow active:scale-95"
+                        >
+                          Fix it
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Password Input (Auth mode or Reset mode) */}
+                {viewMode !== 'forgot' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-300">
+                        {viewMode === 'reset' ? 'New Password' : 'Password'}
+                      </label>
+                      {viewMode === 'auth' && isLoginMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewMode('forgot');
+                            setErrorMessage('');
+                            setInfoMessage('');
+                          }}
+                          className="text-[11px] text-slate-400 hover:text-blue-400 cursor-pointer transition-colors"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 transition-colors cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Password Strength Checklist (Sign Up or Reset Mode) */}
+                {(viewMode === 'reset' || (!isLoginMode && viewMode === 'auth')) && (
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80 space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-400 font-medium">Password Strength:</span>
@@ -688,50 +578,110 @@ export const AuthPage: React.FC = () => {
                   </div>
                 )}
 
+                {/* Terms of Service & Privacy Policy Checkbox (Sign Up Mode) */}
+                {viewMode === 'auth' && !isLoginMode && (
+                  <div className="flex items-start space-x-2.5 pt-1 px-0.5">
+                    <input
+                      type="checkbox"
+                      id="terms-checkbox"
+                      checked={agreedToTerms}
+                      onChange={(e) => setAgreedToTerms(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-blue-600 focus:ring-blue-500 focus:ring-offset-slate-900 cursor-pointer shrink-0"
+                    />
+                    <label htmlFor="terms-checkbox" className="text-xs text-slate-400 leading-snug cursor-pointer select-none">
+                      I agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setLegalModalTab('terms');
+                          setLegalModalOpen(true);
+                        }}
+                        className="text-blue-400 hover:text-blue-300 underline font-medium cursor-pointer"
+                      >
+                        Terms of Service
+                      </button>{' '}
+                      and acknowledge the{' '}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setLegalModalTab('privacy');
+                          setLegalModalOpen(true);
+                        }}
+                        className="text-blue-400 hover:text-blue-300 underline font-medium cursor-pointer"
+                      >
+                        Privacy Policy
+                      </button>
+                      .
+                    </label>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={loading}
                   className="w-full flex items-center justify-center space-x-2 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm transition-all shadow-lg shadow-blue-600/25 disabled:opacity-50 mt-1 cursor-pointer active:scale-[0.98]"
                 >
-                  <span>{loading ? 'Signing in...' : isLoginMode ? 'Sign In to Dashboard' : 'Create My Account'}</span>
+                  <span>
+                    {loading 
+                      ? 'Processing...' 
+                      : viewMode === 'forgot'
+                      ? 'Send Recovery Link'
+                      : viewMode === 'reset'
+                      ? 'Set New Password'
+                      : isLoginMode 
+                      ? 'Sign In to Dashboard' 
+                      : 'Create My Account'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
 
-              {/* Instant One-Click Demo Access Box */}
-              <div className="pt-3 border-t border-slate-800/80">
-                <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-950/40 via-slate-900/60 to-indigo-950/30 border border-blue-500/20 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-blue-300 uppercase tracking-wider flex items-center space-x-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Instant 1-Click Session</span>
-                    </span>
-                    <span className="text-[10px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      No sign up needed
+              {/* Social Login Divider & Google Sign-In */}
+              {viewMode === 'auth' && (
+                <div className="space-y-3 pt-1">
+                  <div className="relative flex items-center justify-center">
+                    <div className="border-t border-slate-800 w-full"></div>
+                    <span className="bg-slate-900/90 px-3 text-[11px] text-slate-500 uppercase tracking-wider font-semibold absolute">
+                      or continue with
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-slate-400 leading-tight">
-                    Want to explore first? Jump right into an athlete account with preloaded meals & workouts.
-                  </p>
+                  <GoogleSignInButton
+                    onSuccess={async (credential) => {
+                      setLoading(true);
+                      setErrorMessage('');
+                      try {
+                        await googleLogin(credential);
+                      } catch (err: any) {
+                        setErrorMessage(err.message || 'Google authentication failed.');
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
+                    onError={(err) => setErrorMessage(err)}
+                    text={isLoginMode ? 'signin_with' : 'signup_with'}
+                    disabled={loading}
+                  />
+                </div>
+              )}
 
+              {/* Demo Sandbox Quick Launcher (AR-6.1 - AR-6.4) */}
+              {viewMode === 'auth' && (
+                <div className="pt-2 border-t border-slate-800/80">
                   <button
                     type="button"
-                    onClick={handleQuickDemo}
+                    onClick={handleDemoClick}
                     disabled={loading}
-                    className="w-full flex items-center justify-center space-x-2 py-2 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-bold text-white transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                    className="w-full flex items-center justify-center space-x-2 py-2.5 rounded-xl bg-slate-950/60 hover:bg-slate-900 border border-slate-800 text-slate-300 hover:text-white font-medium text-xs transition-all cursor-pointer active:scale-[0.98] shadow-sm hover:border-slate-700"
                   >
-                    <span>Explore Live Athlete Demo</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-blue-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Explore Demo Sandbox (No Sign-Up Needed)</span>
                   </button>
                 </div>
-              </div>
+              )}
 
-              {/* Security & Privacy badge */}
-              <div className="flex items-center justify-center space-x-2 text-[11px] text-slate-500">
-                <Lock className="w-3 h-3 text-emerald-400" />
-                <span>Private & Encrypted · Zero trackers or third-party ads</span>
-              </div>
             </div>
           </div>
 
@@ -745,13 +695,52 @@ export const AuthPage: React.FC = () => {
           <span>Simple, smart fitness tracking.</span>
         </div>
         <div className="flex items-center space-x-4">
-          <span className="hover:text-slate-300 cursor-pointer transition-colors">Privacy</span>
+          <button
+            type="button"
+            onClick={() => { setLegalModalTab('privacy'); setLegalModalOpen(true); }}
+            className="hover:text-slate-300 cursor-pointer transition-colors"
+          >
+            Privacy
+          </button>
           <span>•</span>
-          <span className="hover:text-slate-300 cursor-pointer transition-colors">Terms</span>
+          <button
+            type="button"
+            onClick={() => { setLegalModalTab('terms'); setLegalModalOpen(true); }}
+            className="hover:text-slate-300 cursor-pointer transition-colors"
+          >
+            Terms
+          </button>
           <span>•</span>
-          <span className="hover:text-slate-300 cursor-pointer transition-colors">Support</span>
+          <button
+            type="button"
+            onClick={() => { setLegalModalTab('support'); setLegalModalOpen(true); }}
+            className="hover:text-slate-300 cursor-pointer transition-colors"
+          >
+            Support
+          </button>
         </div>
       </footer>
+
+      {/* Legal & Policies Modal */}
+      <LegalModal
+        isOpen={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        initialTab={legalModalTab}
+      />
+
+      {/* 6-Digit Email OTP Verification Modal */}
+      <EmailOtpModal
+        isOpen={showOtpModal}
+        email={email}
+        onSuccess={() => {
+          setShowOtpModal(false);
+          window.location.href = '/';
+        }}
+        onClose={() => {
+          setShowOtpModal(false);
+          window.location.href = '/';
+        }}
+      />
     </div>
   );
 };

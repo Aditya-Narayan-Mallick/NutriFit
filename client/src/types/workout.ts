@@ -64,8 +64,10 @@ export interface Exercise {
   regressionId?: string | null;
   progressionId?: string | null;
   contraindications: string[];
+  category?: string | null;
   status: string;
   media: ExerciseMedia[];
+  isAIGenerated?: boolean;
 }
 
 export interface SetLog {

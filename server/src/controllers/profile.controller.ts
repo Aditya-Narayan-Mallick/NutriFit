@@ -21,7 +21,7 @@ export async function getProfile(req: AuthenticatedRequest, res: Response): Prom
 }
 
 export async function upsertProfile(req: AuthenticatedRequest, res: Response): Promise<void> {
-  const { dob, sex, heightCm, weightKg, activity, goal, dietType } = req.body;
+  const { dob, sex, heightCm, weightKg, activity, goal, dietType, avatar } = req.body;
   const userId = req.userId!;
 
   const dobDate = new Date(dob);
@@ -42,6 +42,7 @@ export async function upsertProfile(req: AuthenticatedRequest, res: Response): P
       activity,
       goal,
       dietType,
+      avatar,
     },
     create: {
       userId,
@@ -52,6 +53,7 @@ export async function upsertProfile(req: AuthenticatedRequest, res: Response): P
       activity,
       goal,
       dietType,
+      avatar,
     },
   });
 

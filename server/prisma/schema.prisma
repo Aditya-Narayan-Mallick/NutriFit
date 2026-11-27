@@ -17,6 +17,16 @@ enum Role {
   ADMIN
 }
 
+enum DeviceType {
+  WEB
+  MOBILE
+}
+
+enum OAuthProvider {
+  GOOGLE
+  APPLE
+}
+
 enum Sex {
   MALE
   FEMALE
@@ -99,23 +109,34 @@ enum SessionStatus {
 }
 
 model User {
-  id                String             @id @default(uuid())
-  email             String             @unique
-  passwordHash      String
-  role              Role               @default(USER)
-  profile           Profile?
-  targets           NutritionTarget[]
-  meals             Meal[]
-  mealLogs          MealLog[]
-  workoutPlans      WorkoutPlan[]
-  workoutSessions   WorkoutSession[]
-  favoriteExercises FavoriteExercise[]
-  personalRecords   PersonalRecord[]
-  weightLogs        WeightLog[]
-  customFoods       Food[]
-  customExercises   Exercise[]         @relation("CustomExercises")
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id                  String                   @id @default(uuid())
+  email               String                   @unique
+  passwordHash        String?                  // null for OAuth-only users
+  isEmailVerified     Boolean                  @default(false)
+  role                Role                     @default(USER)
+  isDemo              Boolean                  @default(false)
+  demoExpiresAt       DateTime?
+  termsVersion        String?
+  termsAcceptedAt     DateTime?
+  deletionRequestedAt DateTime?
+  sessions            Session[]
+  oauthAccounts       OAuthAccount[]
+  emailTokens         EmailVerificationToken[]
+  resetTokens         PasswordResetToken[]
+  auditLogs           AuditLog[]
+  profile             Profile?
+  targets             NutritionTarget[]
+  meals               Meal[]
+  mealLogs            MealLog[]
+  workoutPlans        WorkoutPlan[]
+  workoutSessions     WorkoutSession[]
+  favoriteExercises   FavoriteExercise[]
+  personalRecords     PersonalRecord[]
+  weightLogs          WeightLog[]
+  customFoods         Food[]
+  customExercises     Exercise[]               @relation("CustomExercises")
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 }
 
 model Profile {
@@ -129,6 +150,7 @@ model Profile {
   activity  ActivityLevel
   goal      Goal
   dietType  String?       // "VEG", "NON_VEG", "VEGAN", etc.
+  avatar    String?       // Avatar identifier (e.g., "male_fit_1", "female_runner_2")
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 }
@@ -380,7 +402,7 @@ model WorkoutTemplate {
   discipline  Discipline @default(GYM)
   level       Level      @default(BEGINNER)
   daysPerWeek Int        // 2, 3, 4, 5, 6
-  name        String     // "Full-Body 3-Day Foundational Split"
+  name        String     @default("Workout Split") // "Full-Body 3-Day Foundational Split"
   schedule    Json       // Array of days -> slots with target subParts, patterns, set/rep guidance
   createdAt   DateTime   @default(now())
 }
@@ -463,3 +485,75 @@ model PersonalRecord {
 
   @@index([userId, exerciseId])
 }
+
+// ─── AUTH & SESSION MODULE MODELS (Auth SRS v1.0) ──────────────────
+
+model Session {
+  id           String     @id @default(uuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId     String     // rotation family
+  tokenHash    String     @unique // SHA-256 of refresh token
+  deviceType   DeviceType
+  deviceLabel  String?
+  userAgent    String?
+  ipHash       String?
+  createdAt    DateTime   @default(now())
+  lastUsedAt   DateTime   @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?    // set when rotated
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model OAuthAccount {
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider       OAuthProvider
+  providerUserId String
+  email          String?
+  emailVerified  Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  @@unique([provider, providerUserId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  otpCode   String?   // 6-digit OTP code for quick sign-up verification
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  event     String   // LOGIN, LOGIN_FAILED, PASSWORD_RESET, TOKEN_REUSE_DETECTED, etc.
+  ipHash    String?
+  userAgent String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+

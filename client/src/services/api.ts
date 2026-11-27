@@ -1,12 +1,18 @@
-export const API_BASE = '/api';
+import { tokenStorage } from './tokenStorage';
+
+export const API_BASE =
+  ((import.meta as any).env?.VITE_API_BASE_URL as string) ||
+  ((import.meta as any).env?.VITE_API_URL as string) ||
+  '/api';
 
 class ApiClient {
   private refreshPromise: Promise<string | null> | null = null;
 
   private getHeaders(tokenOverride?: string | null): HeadersInit {
-    const token = tokenOverride !== undefined ? tokenOverride : localStorage.getItem('nutrifit_token');
+    const token = tokenOverride !== undefined ? tokenOverride : tokenStorage.getAccessToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'X-Client': 'web',
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -26,42 +32,53 @@ class ApiClient {
           if (msg) return new Error(msg);
         }
       }
-      return new Error(data.message || data.error || `${res.status} ${res.statusText}`);
+      const err = new Error(data.message || data.error || `${res.status} ${res.statusText}`);
+      if (data.code) {
+        (err as any).code = data.code;
+      }
+      return err;
     } catch {
       return new Error(`${res.status} ${res.statusText || fallbackEndpoint}`);
     }
   }
 
-  private async attemptRefresh(): Promise<string | null> {
+  /**
+   * Silently refreshes the access token using the httpOnly refresh cookie.
+   * Concurrent requests coalesce onto a single active refresh promise.
+   */
+  public async attemptRefresh(): Promise<string | null> {
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
 
     this.refreshPromise = (async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
+      const timeout = setTimeout(() => controller.abort(), 4000);
 
       try {
         const res = await fetch(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Client': 'web',
+          },
           signal: controller.signal,
         });
 
         if (!res.ok) {
-          localStorage.removeItem('nutrifit_token');
+          tokenStorage.clear();
           return null;
         }
 
         const data = await res.json();
         if (data.token) {
-          localStorage.setItem('nutrifit_token', data.token);
+          tokenStorage.setAccessToken(data.token);
           return data.token;
         }
         return null;
       } catch (err) {
-        console.warn('Silent token refresh failed:', err);
+        console.warn('Silent token refresh failed or timed out:', err);
         return null;
       } finally {
         clearTimeout(timeout);
@@ -74,12 +91,12 @@ class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {},
+    options: RequestInit & { timeoutMs?: number } = {},
     isRetry = false
   ): Promise<T> {
     const url = `${API_BASE}${endpoint}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 8000);
 
     const mergedOptions: RequestInit = {
       ...options,
@@ -93,6 +110,7 @@ class ApiClient {
 
     try {
       const res = await fetch(url, mergedOptions);
+      clearTimeout(timeout);
 
       // Handle 401 Unauthorized with silent refresh rotation
       if (
@@ -123,6 +141,11 @@ class ApiClient {
       }
 
       return await res.json();
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || err?.message?.includes('aborted')) {
+        throw new Error('Network timeout: Could not reach the server. Make sure the backend server is running on port 5000.');
+      }
+      throw err;
     } finally {
       clearTimeout(timeout);
     }
@@ -132,10 +155,11 @@ class ApiClient {
     return this.request<T>(endpoint, { method: 'GET' });
   }
 
-  async post<T>(endpoint: string, body?: any): Promise<T> {
+  async post<T>(endpoint: string, body?: any, options?: RequestInit & { timeoutMs?: number }): Promise<T> {
     return this.request<T>(endpoint, {
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
+      ...options,
     });
   }
 

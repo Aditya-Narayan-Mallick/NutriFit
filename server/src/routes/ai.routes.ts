@@ -5,12 +5,14 @@ import {
   analyzePlatePhoto,
   getNutrientGapAdvice,
   getWorkoutAdvice,
+  chatWithAdvisor,
 } from '../controllers/ai.controller.js';
 
 const router = Router();
 
 router.use(requireAuth);
 
+router.post('/chat', chatWithAdvisor);
 router.post('/parse-meal', parseMealText);
 router.post('/vision-nutrition', analyzePlatePhoto);
 router.post('/nutrient-advisor', getNutrientGapAdvice);

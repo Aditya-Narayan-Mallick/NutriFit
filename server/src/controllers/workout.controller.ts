@@ -18,6 +18,7 @@ import {
 } from '../utils/progressiveOverload.js';
 import { ReviewStatus, SessionStatus } from '@prisma/client';
 import { FALLBACK_BODY_PARTS, FALLBACK_EXERCISES } from '../utils/fallbackCatalog.js';
+import { generateExerciseGuide } from '../services/aiExerciseGuide.service.js';
 
 console.log('🚀 [Server] Loaded FALLBACK_EXERCISES count =', FALLBACK_EXERCISES.length);
 let dbHealthState = {
@@ -27,14 +28,18 @@ let dbHealthState = {
 
 async function isDatabaseHealthy(): Promise<boolean> {
   const now = Date.now();
-  if (now - dbHealthState.lastChecked < 60000) {
-    return dbHealthState.isAvailable;
+  // If healthy, cache for 60 seconds. If unavailable, recheck every 5 seconds.
+  if (dbHealthState.isAvailable && now - dbHealthState.lastChecked < 60000) {
+    return true;
+  }
+  if (!dbHealthState.isAvailable && now - dbHealthState.lastChecked < 5000) {
+    return false;
   }
   dbHealthState.lastChecked = now;
   try {
     let timer: any;
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('DB_TIMEOUT')), 150);
+      timer = setTimeout(() => reject(new Error('DB_TIMEOUT')), 4000);
     });
     await Promise.race([prisma.$queryRaw`SELECT 1`, timeoutPromise]).finally(() => clearTimeout(timer));
     dbHealthState.isAvailable = true;
@@ -45,8 +50,8 @@ async function isDatabaseHealthy(): Promise<boolean> {
   }
 }
 
-// Fast DB Timeout helper
-async function withDbTimeout<T>(promise: Promise<T>, timeoutMs = 200): Promise<T> {
+// DB Timeout helper with realistic cloud DB tolerance (5 seconds)
+async function withDbTimeout<T>(promise: Promise<T>, timeoutMs = 5000): Promise<T> {
   let timer: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('DB_TIMEOUT')), timeoutMs);
@@ -167,13 +172,52 @@ export async function getExercises(req: AuthRequest, res: Response): Promise<voi
     );
   }
   if (subPartId && typeof subPartId === 'string' && subPartId !== 'ALL') {
-    results = results.filter((e) => {
-      if (e.primarySubPartId === subPartId || e.primarySubPart?.id === subPartId) return true;
-      if (e.primarySubPart?.parentId === subPartId) return true;
-      // Also match by subpart name if passed as name
-      if (e.primarySubPart?.name?.toLowerCase() === subPartId.toLowerCase()) return true;
-      return false;
-    });
+    if (subPartId.startsWith('cat-')) {
+      results = results.filter((e) => {
+        if (e.primarySubPartId === subPartId) return true;
+        if ((e as any).category === subPartId) return true;
+        if (e.yogaCategory && subPartId.toLowerCase().includes(e.yogaCategory.toLowerCase())) return true;
+        if (e.pattern && subPartId.toLowerCase().includes(e.pattern.toLowerCase())) return true;
+        return false;
+      });
+    } else {
+      let targetSubPart: any = null;
+      for (const bp of FALLBACK_BODY_PARTS) {
+        const match = bp.subParts.find(
+          (sp: any) => sp.id === subPartId || sp.name.toLowerCase() === subPartId.toLowerCase()
+        );
+        if (match) {
+          targetSubPart = match;
+          break;
+        }
+      }
+      const matchedSubPartIds = new Set<string>([subPartId]);
+      if (targetSubPart) {
+        matchedSubPartIds.add(targetSubPart.id);
+        if (targetSubPart.parentId) matchedSubPartIds.add(targetSubPart.parentId);
+        for (const bp of FALLBACK_BODY_PARTS) {
+          for (const sp of bp.subParts) {
+            if (sp.parentId === targetSubPart.id) {
+              matchedSubPartIds.add(sp.id);
+            }
+          }
+        }
+      }
+
+      results = results.filter((e) => {
+        if (matchedSubPartIds.has(e.primarySubPartId) || (e.primarySubPart?.id && matchedSubPartIds.has(e.primarySubPart.id))) {
+          return true;
+        }
+        if (e.primarySubPart?.parentId && matchedSubPartIds.has(e.primarySubPart.parentId)) {
+          return true;
+        }
+        if (targetSubPart && e.primarySubPart?.name?.toLowerCase().includes(targetSubPart.name.toLowerCase())) {
+          return true;
+        }
+        if (e.primarySubPart?.name?.toLowerCase() === subPartId.toLowerCase()) return true;
+        return false;
+      });
+    }
   }
   if (level && typeof level === 'string') {
     results = results.filter((e) => e.level === level);
@@ -198,8 +242,12 @@ export async function getExercises(req: AuthRequest, res: Response): Promise<voi
 export async function getExerciseById(req: AuthRequest, res: Response): Promise<void> {
   const id = req.params.id as string;
 
+  let exercise: any = null;
+  let regression: any = null;
+  let progression: any = null;
+
   try {
-    const exercise = await withDbTimeout(
+    exercise = await withDbTimeout(
       prisma.exercise.findUnique({
         where: { id },
         include: {
@@ -211,23 +259,122 @@ export async function getExerciseById(req: AuthRequest, res: Response): Promise<
     );
 
     if (exercise) {
-      let regression = null;
-      let progression = null;
       if (exercise.regressionId) {
         regression = await prisma.exercise.findUnique({ where: { id: exercise.regressionId } }).catch(() => null);
       }
       if (exercise.progressionId) {
         progression = await prisma.exercise.findUnique({ where: { id: exercise.progressionId } }).catch(() => null);
       }
-      res.json({ exercise, regression, progression });
-      return;
     }
   } catch (err) {
     console.warn('⚠️ [ExerciseById] Using fallback.');
   }
 
-  const fallback = FALLBACK_EXERCISES.find((e) => e.id === id) || FALLBACK_EXERCISES[0];
-  res.json({ exercise: fallback, regression: null, progression: null });
+  if (!exercise) {
+    exercise = FALLBACK_EXERCISES.find((e) => e.id === id) || FALLBACK_EXERCISES[0];
+  }
+
+  // Automatic AI Guide Enrichment if guide steps or setup are missing
+  if (exercise && (!exercise.setup || !exercise.steps || exercise.steps.length === 0)) {
+    try {
+      const targetMuscle = exercise.primarySubPart?.name || exercise.primarySubPartId || 'Target Region';
+      const aiGuide = await generateExerciseGuide(
+        exercise.name,
+        targetMuscle,
+        exercise.discipline || 'GYM',
+        exercise.equipment || []
+      );
+      exercise = {
+        ...exercise,
+        setup: exercise.setup || aiGuide.setup,
+        steps: exercise.steps && exercise.steps.length > 0 ? exercise.steps : aiGuide.steps,
+        breathing: exercise.breathing || aiGuide.breathing,
+        mistakes: exercise.mistakes && exercise.mistakes.length > 0 ? exercise.mistakes : aiGuide.mistakes,
+        safetyTips: exercise.safetyTips && exercise.safetyTips.length > 0 ? exercise.safetyTips : aiGuide.safetyTips,
+        contraindications:
+          exercise.contraindications && exercise.contraindications.length > 0
+            ? exercise.contraindications
+            : aiGuide.contraindications,
+        isAIGenerated: true,
+      };
+
+      // Persist to database if DB is healthy
+      if (await isDatabaseHealthy()) {
+        await prisma.exercise
+          .update({
+            where: { id: exercise.id },
+            data: {
+              setup: exercise.setup,
+              steps: exercise.steps,
+              breathing: exercise.breathing,
+              mistakes: exercise.mistakes,
+              safetyTips: exercise.safetyTips,
+              contraindications: exercise.contraindications,
+            },
+          })
+          .catch(() => null);
+      }
+    } catch (aiErr) {
+      console.warn('⚠️ [AI Guide Enrichment] Failed:', aiErr);
+    }
+  }
+
+  res.json({ exercise, regression, progression });
+}
+
+export async function generateGuideForExercise(req: AuthRequest, res: Response): Promise<void> {
+  const id = req.params.id as string;
+
+  let exercise: any = null;
+  try {
+    if (await isDatabaseHealthy()) {
+      exercise = await prisma.exercise.findUnique({
+        where: { id },
+        include: { primarySubPart: { include: { bodyPart: true } } },
+      });
+    }
+  } catch {}
+
+  if (!exercise) {
+    exercise = FALLBACK_EXERCISES.find((e) => e.id === id) || FALLBACK_EXERCISES[0];
+  }
+
+  const targetMuscle = exercise.primarySubPart?.name || exercise.primarySubPartId || 'Target Region';
+  const aiGuide = await generateExerciseGuide(
+    exercise.name,
+    targetMuscle,
+    exercise.discipline || 'GYM',
+    exercise.equipment || []
+  );
+
+  const updatedExercise = {
+    ...exercise,
+    setup: aiGuide.setup,
+    steps: aiGuide.steps,
+    breathing: aiGuide.breathing,
+    mistakes: aiGuide.mistakes,
+    safetyTips: aiGuide.safetyTips,
+    contraindications: aiGuide.contraindications,
+    isAIGenerated: true,
+  };
+
+  if (await isDatabaseHealthy()) {
+    await prisma.exercise
+      .update({
+        where: { id },
+        data: {
+          setup: aiGuide.setup,
+          steps: aiGuide.steps,
+          breathing: aiGuide.breathing,
+          mistakes: aiGuide.mistakes,
+          safetyTips: aiGuide.safetyTips,
+          contraindications: aiGuide.contraindications,
+        },
+      })
+      .catch(() => null);
+  }
+
+  res.json({ exercise: updatedExercise, guide: aiGuide });
 }
 
 export async function getExerciseAlternatives(req: AuthRequest, res: Response): Promise<void> {
@@ -322,6 +469,7 @@ export async function generateWorkoutPlan(req: AuthRequest, res: Response): Prom
       injuries: data.injuries,
       sessionDurationMin: data.sessionDurationMin,
       weekStart: new Date(data.weekStart),
+      customDays: data.customDays,
     });
 
     res.status(201).json({
@@ -389,112 +537,247 @@ export async function swapSessionExercise(req: AuthRequest, res: Response): Prom
       })
     );
 
-    if (!existingItem || existingItem.session.userId !== userId) {
-      res.status(404).json({ error: 'Session item not found or unauthorized' });
+    if (existingItem && existingItem.session.userId === userId) {
+      let resolvedExerciseId = data.newExerciseId;
+      const exInDb = await withDbTimeout(
+        prisma.exercise.findUnique({ where: { id: resolvedExerciseId } })
+      ).catch(() => null);
+
+      if (!exInDb) {
+        const fallback = FALLBACK_EXERCISES.find((e) => e.id === data.newExerciseId);
+        if (fallback) {
+          const byName = await withDbTimeout(
+            prisma.exercise.findFirst({ where: { name: fallback.name } })
+          ).catch(() => null);
+          if (byName) resolvedExerciseId = byName.id;
+        }
+      }
+
+      const updatedItem = await withDbTimeout(
+        prisma.sessionItem.update({
+          where: { id: data.sessionItemId },
+          data: { exerciseId: resolvedExerciseId },
+          include: {
+            exercise: {
+              include: { primarySubPart: { include: { bodyPart: true } }, media: true },
+            },
+          },
+        })
+      );
+
+      // Sync with inMemoryPlanStore if cached
+      const userPlan = inMemoryPlanStore.get(userId);
+      if (userPlan?.sessions) {
+        for (const s of userPlan.sessions) {
+          if (s.items) {
+            const idx = s.items.findIndex((i: any) => i.id === data.sessionItemId);
+            if (idx !== -1) s.items[idx] = updatedItem;
+          }
+        }
+      }
+
+      res.json({
+        message: 'Exercise swapped successfully',
+        item: updatedItem,
+      });
       return;
     }
-
-    const updatedItem = await withDbTimeout(
-      prisma.sessionItem.update({
-        where: { id: data.sessionItemId },
-        data: { exerciseId: data.newExerciseId },
-        include: {
-          exercise: {
-            include: { primarySubPart: { include: { bodyPart: true } }, media: true },
-          },
-        },
-      })
-    );
-
-    res.json({
-      message: 'Exercise swapped successfully',
-      item: updatedItem,
-    });
-    return;
   } catch (err) {
-    const newEx = FALLBACK_EXERCISES.find((e) => e.id === data.newExerciseId) || FALLBACK_EXERCISES[0];
-    const fallbackItem = {
-      id: data.sessionItemId,
-      exerciseId: newEx.id,
-      exercise: newEx,
-      position: 1,
-      targetSets: 3,
-      targetReps: '8-12',
-      restSec: 90,
-      logs: [],
-    };
-    res.json({
-      message: 'Exercise swapped successfully (offline)',
-      item: fallbackItem,
-    });
+    console.warn('⚠️ [SwapExercise] DB update failed, falling back to memory store.');
   }
+
+  const newEx = FALLBACK_EXERCISES.find((e) => e.id === data.newExerciseId) || FALLBACK_EXERCISES[0];
+  const fallbackItem = {
+    id: data.sessionItemId,
+    exerciseId: newEx.id,
+    exercise: newEx,
+    position: 1,
+    targetSets: 3,
+    targetReps: '8-12',
+    restSec: 90,
+    logs: [],
+  };
+
+  const userPlan = inMemoryPlanStore.get(userId);
+  if (userPlan?.sessions) {
+    for (const sess of userPlan.sessions) {
+      if (sess.items) {
+        const idx = sess.items.findIndex((i: any) => i.id === data.sessionItemId);
+        if (idx !== -1) {
+          sess.items[idx] = { ...sess.items[idx], ...fallbackItem };
+        }
+      }
+    }
+  }
+
+  res.json({
+    message: 'Exercise swapped successfully (offline)',
+    item: fallbackItem,
+  });
 }
 
 export async function addExerciseToSession(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user!.id;
   const { sessionId, exerciseId, targetSets = 3, targetReps = '8-12', restSec = 90 } = req.body;
 
+  let session: any = null;
   try {
-    const session = await withDbTimeout(
+    session = await withDbTimeout(
       prisma.workoutSession.findUnique({ where: { id: sessionId } })
     );
-
-    if (!session || session.userId !== userId) {
-      res.status(404).json({ error: 'Workout session not found or unauthorized' });
-      return;
-    }
-
-    const lastItem = await withDbTimeout(
-      prisma.sessionItem.findFirst({
-        where: { sessionId },
-        orderBy: { position: 'desc' },
-      })
-    );
-    const position = (lastItem?.position || 0) + 1;
-
-    const newItem = await withDbTimeout(
-      prisma.sessionItem.create({
-        data: {
-          sessionId,
-          exerciseId,
-          position,
-          targetSets,
-          targetReps,
-          restSec,
-        },
-        include: {
-          exercise: {
-            include: { primarySubPart: { include: { bodyPart: true } }, media: true },
-          },
-          logs: true,
-        },
-      })
-    );
-
-    res.status(201).json({ message: 'Exercise added successfully', item: newItem });
-    return;
   } catch (err) {
-    console.warn('⚠️ [AddExercise] Using memory store fallback.');
+    session = null;
   }
 
-  // Memory fallback
-  const userPlan = inMemoryPlanStore.get(userId);
-  const matchedEx = FALLBACK_EXERCISES.find((e) => e.id === exerciseId) || FALLBACK_EXERCISES[0];
+  if (session && session.userId === userId) {
+    try {
+      let resolvedExerciseId = exerciseId;
+      let dbExercise = await withDbTimeout(
+        prisma.exercise.findUnique({ where: { id: resolvedExerciseId } })
+      ).catch(() => null);
+
+      if (!dbExercise) {
+        // Look up by name from fallback exercises or in DB
+        const fallback = FALLBACK_EXERCISES.find((e) => e.id === exerciseId);
+        if (fallback) {
+          const byName = await withDbTimeout(
+            prisma.exercise.findFirst({ where: { name: fallback.name } })
+          ).catch(() => null);
+
+          if (byName) {
+            resolvedExerciseId = byName.id;
+            dbExercise = byName;
+          } else {
+            // Create the exercise dynamically in DB to ensure foreign key constraint succeeds
+            const subPart = await withDbTimeout(prisma.subPart.findFirst()).catch(() => null);
+            if (subPart) {
+              dbExercise = await withDbTimeout(
+                prisma.exercise.create({
+                  data: {
+                    name: fallback.name,
+                    discipline: (fallback.discipline as any) || 'GYM',
+                    pattern: (fallback.pattern as any) || 'COMPOUND',
+                    level: (fallback.level as any) || 'BEGINNER',
+                    equipment: fallback.equipment || ['BODYWEIGHT'],
+                    primarySubPartId: subPart.id,
+                    status: 'PUBLISHED',
+                  },
+                })
+              ).catch(() => null);
+              if (dbExercise) {
+                resolvedExerciseId = dbExercise.id;
+              }
+            }
+          }
+        }
+      }
+
+      if (dbExercise) {
+        const lastItem = await withDbTimeout(
+          prisma.sessionItem.findFirst({
+            where: { sessionId },
+            orderBy: { position: 'desc' },
+          })
+        ).catch(() => null);
+        const position = (lastItem?.position || 0) + 1;
+
+        const newItem = await withDbTimeout(
+          prisma.sessionItem.create({
+            data: {
+              sessionId,
+              exerciseId: resolvedExerciseId,
+              position,
+              targetSets: Number(targetSets) || 3,
+              targetReps: String(targetReps || '8-12'),
+              restSec: Number(restSec) || 90,
+            },
+            include: {
+              exercise: {
+                include: { primarySubPart: { include: { bodyPart: true } }, media: true },
+              },
+              logs: true,
+            },
+          })
+        );
+
+        // Keep in-memory cache synchronized if it exists
+        const userPlan = inMemoryPlanStore.get(userId);
+        if (userPlan?.sessions) {
+          const memSess = userPlan.sessions.find((s: any) => s.id === sessionId);
+          if (memSess) {
+            if (!memSess.items) memSess.items = [];
+            if (!memSess.items.some((i: any) => i.id === newItem.id)) {
+              memSess.items.push(newItem);
+            }
+          }
+        }
+
+        res.status(201).json({ message: 'Exercise added successfully', item: newItem });
+        return;
+      }
+    } catch (dbErr) {
+      console.warn('⚠️ [AddExercise] Database item creation failed, falling back to memory store:', dbErr);
+    }
+  }
+
+  // Memory fallback (for offline sessions or resilient fallback)
+  let userPlan = inMemoryPlanStore.get(userId);
+  if (!userPlan && session) {
+    // If the plan is in the DB but was not cached in memory, fetch and cache it
+    try {
+      const dbPlan = await withDbTimeout(
+        prisma.workoutPlan.findUnique({
+          where: { id: session.planId },
+          include: {
+            sessions: {
+              include: {
+                items: {
+                  include: {
+                    exercise: {
+                      include: { primarySubPart: { include: { bodyPart: true } }, media: true },
+                    },
+                    logs: true,
+                  },
+                },
+              },
+            },
+          },
+        })
+      );
+      if (dbPlan) {
+        inMemoryPlanStore.set(userId, dbPlan);
+        userPlan = dbPlan;
+      }
+    } catch {}
+  }
+
+  const matchedEx =
+    FALLBACK_EXERCISES.find((e) => e.id === exerciseId) || {
+      id: exerciseId,
+      name: 'Custom Exercise',
+      discipline: 'GYM',
+      equipment: ['BODYWEIGHT'],
+      level: 'BEGINNER',
+    };
+
   const memItem = {
     id: `item-${Date.now()}`,
     sessionId,
     exerciseId: matchedEx.id,
     exercise: matchedEx,
     position: 99,
-    targetSets,
-    targetReps,
-    restSec,
+    targetSets: Number(targetSets) || 3,
+    targetReps: String(targetReps || '8-12'),
+    restSec: Number(restSec) || 90,
     logs: [],
   };
 
   if (userPlan?.sessions) {
     const s = userPlan.sessions.find((sess: any) => sess.id === sessionId);
-    if (s) s.items.push(memItem);
+    if (s) {
+      if (!s.items) s.items = [];
+      s.items.push(memItem);
+    }
   }
 
   res.status(201).json({ message: 'Exercise added successfully', item: memItem });
@@ -512,14 +795,9 @@ export async function removeExerciseFromSession(req: AuthRequest, res: Response)
       })
     );
 
-    if (!item || item.session.userId !== userId) {
-      res.status(404).json({ error: 'Session item not found or unauthorized' });
-      return;
+    if (item && item.session.userId === userId) {
+      await withDbTimeout(prisma.sessionItem.delete({ where: { id: itemId } }));
     }
-
-    await withDbTimeout(prisma.sessionItem.delete({ where: { id: itemId } }));
-    res.json({ message: 'Exercise removed successfully' });
-    return;
   } catch (err) {
     console.warn('⚠️ [RemoveExercise] Using memory store fallback.');
   }
@@ -527,7 +805,9 @@ export async function removeExerciseFromSession(req: AuthRequest, res: Response)
   const userPlan = inMemoryPlanStore.get(userId);
   if (userPlan?.sessions) {
     for (const sess of userPlan.sessions) {
-      sess.items = sess.items.filter((it: any) => it.id !== itemId);
+      if (sess.items) {
+        sess.items = sess.items.filter((it: any) => it.id !== itemId);
+      }
     }
   }
 
@@ -539,6 +819,7 @@ export async function updateSessionItem(req: AuthRequest, res: Response): Promis
   const itemId = req.params.itemId as string;
   const { targetSets, targetReps, restSec, position } = req.body;
 
+  let updatedItem: any = null;
   try {
     const item = await withDbTimeout(
       prisma.sessionItem.findUnique({
@@ -547,27 +828,22 @@ export async function updateSessionItem(req: AuthRequest, res: Response): Promis
       })
     );
 
-    if (!item || item.session.userId !== userId) {
-      res.status(404).json({ error: 'Session item not found or unauthorized' });
-      return;
+    if (item && item.session.userId === userId) {
+      updatedItem = await withDbTimeout(
+        prisma.sessionItem.update({
+          where: { id: itemId },
+          data: {
+            ...(targetSets != null ? { targetSets } : {}),
+            ...(targetReps != null ? { targetReps } : {}),
+            ...(restSec != null ? { restSec } : {}),
+            ...(position != null ? { position } : {}),
+          },
+          include: {
+            exercise: { include: { primarySubPart: { include: { bodyPart: true } } } },
+          },
+        })
+      );
     }
-
-    const updated = await withDbTimeout(
-      prisma.sessionItem.update({
-        where: { id: itemId },
-        data: {
-          ...(targetSets != null ? { targetSets } : {}),
-          ...(targetReps != null ? { targetReps } : {}),
-          ...(restSec != null ? { restSec } : {}),
-          ...(position != null ? { position } : {}),
-        },
-        include: {
-          exercise: { include: { primarySubPart: { include: { bodyPart: true } } } },
-        },
-      })
-    );
-    res.json({ message: 'Session item updated successfully', item: updated });
-    return;
   } catch (err) {
     console.warn('⚠️ [UpdateItem] Using memory store fallback.');
   }
@@ -575,17 +851,20 @@ export async function updateSessionItem(req: AuthRequest, res: Response): Promis
   const userPlan = inMemoryPlanStore.get(userId);
   if (userPlan?.sessions) {
     for (const sess of userPlan.sessions) {
-      const it = sess.items.find((i: any) => i.id === itemId);
-      if (it) {
-        if (targetSets != null) it.targetSets = targetSets;
-        if (targetReps != null) it.targetReps = targetReps;
-        if (restSec != null) it.restSec = restSec;
-        if (position != null) it.position = position;
+      if (sess.items) {
+        const it = sess.items.find((i: any) => i.id === itemId);
+        if (it) {
+          if (targetSets != null) it.targetSets = targetSets;
+          if (targetReps != null) it.targetReps = targetReps;
+          if (restSec != null) it.restSec = restSec;
+          if (position != null) it.position = position;
+          if (!updatedItem) updatedItem = it;
+        }
       }
     }
   }
 
-  res.json({ message: 'Session item updated successfully' });
+  res.json({ message: 'Session item updated successfully', item: updatedItem });
 }
 
 export async function addSessionDay(req: AuthRequest, res: Response): Promise<void> {

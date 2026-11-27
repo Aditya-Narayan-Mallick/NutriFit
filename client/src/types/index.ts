@@ -15,6 +15,7 @@ export interface Profile {
   activity: 'SEDENTARY' | 'LIGHT' | 'MODERATE' | 'VERY_ACTIVE' | 'ATHLETE';
   goal: 'FAT_LOSS' | 'MAINTAIN' | 'LEAN_MUSCLE' | 'MUSCLE_GROWTH' | 'BULK';
   dietType?: string | null;
+  avatar?: string | null;
 }
 
 export interface NutrientItem {

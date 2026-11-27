@@ -57,9 +57,9 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
           <div>
             <h2 className="text-lg font-black text-white tracking-tight flex items-center gap-2">
               <Edit3 className="w-5 h-5 text-cyan-400" />
-              Edit Training Day
+              Edit Training Day Name
             </h2>
-            <p className="text-xs text-slate-400">Modify session title or remove day from schedule.</p>
+            <p className="text-xs text-slate-400">Rename this training day to your own custom split name or adjust duration.</p>
           </div>
           <button
             onClick={onClose}
@@ -72,14 +72,48 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
         {/* Form */}
         <form onSubmit={handleUpdate} className="space-y-4 text-xs">
           <div>
-            <label className="block text-slate-300 font-semibold mb-1.5">Session Name</label>
+            <label className="block text-slate-300 font-semibold mb-1.5">Training Day Name</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Push Day, Chest & Triceps, Leg Blaster..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-medium focus:outline-none focus:border-cyan-500"
               required
+              autoFocus
             />
+            {/* Quick Presets */}
+            <div className="mt-2 space-y-1">
+              <span className="text-[10px] text-slate-400 font-medium">Quick suggestions:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Push Day',
+                  'Pull Day',
+                  'Legs Day',
+                  'Chest & Triceps',
+                  'Back & Biceps',
+                  'Shoulders & Arms',
+                  'Upper Body',
+                  'Lower Body',
+                  'Full Body',
+                  'Cardio & Core',
+                  'Active Recovery',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setName(preset)}
+                    className={`text-[10px] px-2.5 py-1 rounded-lg border transition-all ${
+                      name === preset
+                        ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
+                        : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:text-white hover:border-cyan-500/50'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div>

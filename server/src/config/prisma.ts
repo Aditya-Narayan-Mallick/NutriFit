@@ -1,6 +1,10 @@
 import 'dotenv/config';
+import dns from 'dns';
 import { PrismaClient } from '@prisma/client';
 import { env } from './env.js';
+
+// Prefer IPv4 first to avoid Windows IPv6 resolution timeouts to cloud databases
+dns.setDefaultResultOrder('ipv4first');
 
 function createPrismaClient() {
   const basePrisma = new PrismaClient({
@@ -9,7 +13,37 @@ function createPrismaClient() {
         url: env.DATABASE_URL,
       },
     },
-    log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+    // Use event-based logging to intercept engine disconnects gracefully
+    log: [
+      { emit: 'event', level: 'error' },
+      { emit: 'event', level: 'warn' },
+    ],
+  });
+
+  // Intercept engine-level connection errors
+  basePrisma.$on('error' as never, (e: any) => {
+    const errorStr = typeof e === 'string' ? e : e?.message || JSON.stringify(e);
+    const isTransientDbDrop =
+      errorStr.includes('57P01') ||
+      errorStr.includes('terminating connection') ||
+      errorStr.includes('administrator command') ||
+      errorStr.includes('Connection closed');
+
+    if (isTransientDbDrop) {
+      console.log(
+        'ℹ️ [Prisma / Neon] Serverless DB entered standby or closed idle connection (57P01). Reconnecting automatically on next query.'
+      );
+      return;
+    }
+    console.error('❌ [Prisma Error]:', e?.message || e);
+  });
+
+  basePrisma.$on('warn' as never, (e: any) => {
+    const warnStr = typeof e === 'string' ? e : e?.message || JSON.stringify(e);
+    if (warnStr.includes('57P01') || warnStr.includes('terminating connection')) {
+      return;
+    }
+    console.warn('⚠️ [Prisma Warning]:', e?.message || e);
   });
 
   return basePrisma.$extends({
@@ -31,10 +65,12 @@ function createPrismaClient() {
                 errorStr.includes('Connection closed');
 
               if (isTransientDbDrop && attempts < maxRetries) {
+                // Neon compute cold start takes ~1-2 seconds; backoff accordingly
+                const delayMs = attempts === 1 ? 800 : attempts === 2 ? 1600 : 2500;
                 console.warn(
-                  `⚠️ [Prisma Auto-Retry] ${model}.${operation} caught transient disconnect (57P01 / scale-to-zero). Retrying attempt ${attempts}/${maxRetries} in ${attempts * 200}ms...`
+                  `⚠️ [Prisma Auto-Retry] ${model}.${operation} caught transient disconnect (57P01 / scale-to-zero). Retrying attempt ${attempts}/${maxRetries} in ${delayMs}ms...`
                 );
-                await new Promise((resolve) => setTimeout(resolve, attempts * 200));
+                await new Promise((resolve) => setTimeout(resolve, delayMs));
                 continue;
               }
               throw error;

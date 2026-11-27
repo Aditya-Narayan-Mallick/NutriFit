@@ -1,9 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
+import { verifyAccessToken } from '../utils/crypto.utils.js';
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
+  sessionId?: string;
   userRole?: string;
   user?: {
     id: string;
@@ -31,13 +31,18 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
   }
 
   try {
-    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as {
-      userId: string;
-      role: string;
-      type?: string;
-    };
+    const payload = verifyAccessToken(token);
 
-    if (payload.type && payload.type !== 'access') {
+    req.userId = payload.sub;
+    req.sessionId = payload.sid;
+    req.userRole = payload.role;
+    req.user = {
+      id: payload.sub,
+      role: payload.role,
+    };
+    next();
+  } catch (error: any) {
+    if (error?.message === 'INVALID_TOKEN_TYPE') {
       res.status(401).json({
         code: 'INVALID_TOKEN_TYPE',
         message: 'Invalid access token provided.',
@@ -45,14 +50,6 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
       return;
     }
 
-    req.userId = payload.userId;
-    req.userRole = payload.role;
-    req.user = {
-      id: payload.userId,
-      role: payload.role,
-    };
-    next();
-  } catch (error) {
     res.status(401).json({
       code: 'INVALID_TOKEN',
       message: 'Token is invalid or has expired.',

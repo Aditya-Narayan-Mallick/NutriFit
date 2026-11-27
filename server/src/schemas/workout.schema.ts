@@ -2,14 +2,21 @@ import { z } from 'zod';
 import { Goal, Discipline, Level, MovementPattern, MechanicType, SessionStatus } from '@prisma/client';
 
 export const generateWorkoutPlanSchema = z.object({
-  goal: z.nativeEnum(Goal),
+  goal: z.nativeEnum(Goal).optional().default(Goal.MUSCLE_GROWTH),
   discipline: z.nativeEnum(Discipline).default(Discipline.GYM),
   level: z.nativeEnum(Level).default(Level.BEGINNER),
-  daysPerWeek: z.number().int().min(2).max(6).default(3),
+  daysPerWeek: z.number().int().min(1).max(7).default(3),
   availableEquipment: z.array(z.string()).optional().default(['BARBELL', 'DUMBBELL', 'BENCH', 'BODYWEIGHT', 'CABLE']),
   injuries: z.array(z.string()).optional().default([]),
   sessionDurationMin: z.number().int().min(15).max(120).default(45),
   weekStart: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}/)),
+  customDays: z.array(
+    z.object({
+      name: z.string().min(1).max(100),
+      dayOffset: z.number().int().min(0).max(6).optional(),
+      blank: z.boolean().optional().default(false),
+    })
+  ).optional(),
 });
 
 export const swapExerciseSchema = z.object({

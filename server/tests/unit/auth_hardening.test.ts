@@ -68,6 +68,63 @@ describe('Phase 1 Auth Hardening: Password Entropy Validation', () => {
   });
 });
 
+describe('Smart Email Domain Typo Detection and Enforcement', () => {
+  it('should reject email typos like @gmail.comy with suggested correction', () => {
+    const res = registerSchema.safeParse({
+      email: 'test7@gmail.comy',
+      password: 'StrongP@ssw0rd!2026',
+    });
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      const emailErrors = res.error.format().email?._errors || [];
+      expect(emailErrors.some((e: string) => e.includes('Did you mean "test7@gmail.com"'))).toBe(true);
+    }
+  });
+
+  it('should reject provider name typos like @gmai.com and @outlok.com', () => {
+    const resGmail = registerSchema.safeParse({
+      email: 'user@gmai.com',
+      password: 'StrongP@ssw0rd!2026',
+    });
+    expect(resGmail.success).toBe(false);
+
+    const resOutlook = registerSchema.safeParse({
+      email: 'user@outlok.com',
+      password: 'StrongP@ssw0rd!2026',
+    });
+    expect(resOutlook.success).toBe(false);
+  });
+
+  it('should reject TLD typos like @yahoo.con or @outlook.con', () => {
+    const res = registerSchema.safeParse({
+      email: 'user@yahoo.con',
+      password: 'StrongP@ssw0rd!2026',
+    });
+    expect(res.success).toBe(false);
+  });
+
+  it('should accept valid popular domains and regional variants', () => {
+    const validEmails = [
+      'user@gmail.com',
+      'user@googlemail.com',
+      'user@outlook.com',
+      'user@hotmail.com',
+      'user@yahoo.com',
+      'user@yahoo.co.in',
+      'user@company.org',
+      'dev@nutrifit.io',
+    ];
+
+    for (const email of validEmails) {
+      const res = registerSchema.safeParse({
+        email,
+        password: 'StrongP@ssw0rd!2026',
+      });
+      expect(res.success).toBe(true);
+    }
+  });
+});
+
 describe('Phase 1 Auth Hardening: Refresh Token Rotation & Session Management', () => {
   it('should reject refresh requests without a refresh token', async () => {
     const res = await request(app).post('/api/auth/refresh').send({});

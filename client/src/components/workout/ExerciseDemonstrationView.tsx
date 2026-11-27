@@ -137,6 +137,38 @@ const BIOMECHANICS_LOOKUP: Record<string, {
     synergistActivation: 60,
     fallbackGif: '/media/gymgifs/calves/barbell-standing-leg-calf-raise.gif',
   },
+  forearms: {
+    primaryAction: 'Wrist flexion, extension, and radioulnar pronation/supination under mechanical resistance.',
+    synergistAction: 'Brachioradialis, flexor carpi radialis/ulnaris, and extensor digitorum isometric bracing.',
+    jointAction: 'Radiocarpal joint flexion/extension & proximal/distal radioulnar pivot articulation',
+    agonistActivation: 95,
+    synergistActivation: 70,
+    fallbackGif: '/media/gymgifs/forearms/dumbbell-lying-pronation.gif',
+  },
+  traps: {
+    primaryAction: 'Scapular elevation, upward rotation, and retraction under gravitational axial load.',
+    synergistAction: 'Levator scapulae, rhomboid major/minor, and cervical spine extensors.',
+    jointAction: 'Scapulothoracic glide & sternoclavicular elevation',
+    agonistActivation: 96,
+    synergistActivation: 75,
+    fallbackGif: '/media/gymgifs/traps/dumbbell-shrug.gif',
+  },
+  serratus: {
+    primaryAction: 'Scapular protraction and upward rotation pinning the medial border against the thoracic wall.',
+    synergistAction: 'Pectoralis minor and anterior deltoid synergy.',
+    jointAction: 'Scapulothoracic protraction',
+    agonistActivation: 93,
+    synergistActivation: 65,
+    fallbackGif: '/media/gymgifs/serratus-anterior/scapula-push-up.gif',
+  },
+  rotator: {
+    primaryAction: 'External/internal humeral rotation centering the glenohumeral head during kinetic torque.',
+    synergistAction: 'Infraspinatus, teres minor, subscapularis, and posterior deltoid stabilizers.',
+    jointAction: 'Glenohumeral rotation',
+    agonistActivation: 94,
+    synergistActivation: 60,
+    fallbackGif: '/media/gymgifs/delts/barbell-standing-close-grip-military-press.gif',
+  },
   core: {
     primaryAction: 'Isometric anti-extension and trunk flexion contracting rectus abdominis and obliques.',
     synergistAction: 'Transverse abdominis, quadratus lumborum, and pelvic floor stabilizers.',
@@ -156,7 +188,15 @@ const BIOMECHANICS_LOOKUP: Record<string, {
 };
 
 export const ExerciseDemonstrationView: React.FC<ExerciseDemonstrationViewProps> = ({ exercise }) => {
-  const backendBase = 'http://localhost:5000';
+  const apiBase =
+    ((import.meta as any).env?.VITE_API_BASE_URL as string) ||
+    ((import.meta as any).env?.VITE_API_URL as string) ||
+    '';
+  const backendBase = apiBase
+    ? apiBase.replace(/\/api\/?$/, '')
+    : typeof window !== 'undefined' && window.location.hostname === 'localhost'
+    ? 'http://localhost:5000'
+    : 'http://10.0.2.2:5000';
 
   // Smart Exercise Resolution Engine
   const matchedData = useMemo(() => {
@@ -242,12 +282,16 @@ export const ExerciseDemonstrationView: React.FC<ExerciseDemonstrationViewProps>
   ).toLowerCase();
 
   const biomechanics = useMemo(() => {
+    if (bpName.includes('forearm') || bpName.includes('wrist') || bpName.includes('pronat') || bpName.includes('supinat') || bpName.includes('brachio')) return BIOMECHANICS_LOOKUP.forearms;
+    if (bpName.includes('serratus')) return BIOMECHANICS_LOOKUP.serratus;
+    if (bpName.includes('rotator')) return BIOMECHANICS_LOOKUP.rotator;
+    if (bpName.includes('trap')) return BIOMECHANICS_LOOKUP.traps;
     if (bpName.includes('shoulder') || bpName.includes('delt')) return BIOMECHANICS_LOOKUP.shoulders;
     if (bpName.includes('bicep')) return BIOMECHANICS_LOOKUP.biceps;
     if (bpName.includes('tricep')) return BIOMECHANICS_LOOKUP.triceps;
     if (bpName.includes('arm')) return BIOMECHANICS_LOOKUP.arms;
     if (bpName.includes('chest') || bpName.includes('pectoral')) return BIOMECHANICS_LOOKUP.chest;
-    if (bpName.includes('back') || bpName.includes('lat') || bpName.includes('trap')) return BIOMECHANICS_LOOKUP.back;
+    if (bpName.includes('back') || bpName.includes('lat')) return BIOMECHANICS_LOOKUP.back;
     if (bpName.includes('quad')) return BIOMECHANICS_LOOKUP.quads;
     if (bpName.includes('hamstring')) return BIOMECHANICS_LOOKUP.hamstrings;
     if (bpName.includes('glute')) return BIOMECHANICS_LOOKUP.glutes;
@@ -361,15 +405,26 @@ export const ExerciseDemonstrationView: React.FC<ExerciseDemonstrationViewProps>
         {/* Focused Hero Demonstration Player */}
         <div className="w-full flex justify-center">
           <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] max-h-[460px] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner flex items-center justify-center group">
-            <img
-              key={imageKey}
-              src={bestVideo.url}
-              alt={bestVideo.title}
-              className="w-full h-full object-contain transition-all duration-300"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = `${backendBase}${biomechanics.fallbackGif}`;
-              }}
-            />
+            <div className={`w-full h-full flex items-center justify-center ${bestVideo.url.includes('/media/yoga') || bestVideo.url.endsWith('.png') || bestVideo.url.endsWith('.svg') ? 'bg-gradient-to-br from-slate-900 to-slate-950 p-6' : ''}`}>
+              <img
+                key={imageKey}
+                src={bestVideo.url}
+                alt={bestVideo.title}
+                className={`object-contain transition-all duration-300 ${bestVideo.url.includes('/media/yoga') ? 'max-w-full max-h-full filter drop-shadow-[0_4px_20px_rgba(255,255,255,0.12)] scale-95' : 'w-full h-full'}`}
+                onError={(e) => {
+                  const target = e.target as HTMLImageElement;
+                  if (!target.dataset.triedLocal && bestVideo.url.startsWith('http')) {
+                    target.dataset.triedLocal = 'true';
+                    try {
+                      const u = new URL(bestVideo.url);
+                      target.src = u.pathname;
+                      return;
+                    } catch {}
+                  }
+                  target.src = `${backendBase}${biomechanics.fallbackGif}`;
+                }}
+              />
+            </div>
 
             {/* Perspective & Badge Tag */}
             <div className="absolute top-3 left-3 flex items-center gap-2">

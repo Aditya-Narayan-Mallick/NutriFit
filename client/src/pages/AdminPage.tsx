@@ -419,7 +419,7 @@ export const AdminPage: React.FC = () => {
               <div>
                 <h2 className="text-base font-bold text-white">Registered User Directory</h2>
                 <p className="text-xs text-slate-400">
-                  Privacy-preserving directory showing high-level telemetry counts.
+                  User directory showing account overview and telemetry counts.
                 </p>
               </div>
 
@@ -443,7 +443,7 @@ export const AdminPage: React.FC = () => {
                     <th className="py-3 px-4">Account Created</th>
                     <th className="py-3 px-4">Profile Target</th>
                     <th className="py-3 px-4">Help Inquiries</th>
-                    <th className="py-3 px-4 text-right">Privacy Status</th>
+                    <th className="py-3 px-4 text-right">Telemetry Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 text-slate-300">
@@ -471,7 +471,7 @@ export const AdminPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 font-mono">{u.ticketCount}</td>
                       <td className="py-3 px-4 text-right text-emerald-400 font-medium">
-                        {u.telemetryConsent === 'DISCLOSED_HIGH_LEVEL' ? 'Consented (High Level)' : 'Isolated (Zero-Knowledge)'}
+                        {u.telemetryConsent === 'DISCLOSED_HIGH_LEVEL' ? 'Consented (High Level)' : 'Standard (Default)'}
                       </td>
                     </tr>
                   ))}
@@ -645,7 +645,7 @@ export const AdminPage: React.FC = () => {
               <span className="text-xs text-slate-400">System Telemetry Health</span>
               <div className="text-2xl font-bold text-emerald-400 flex items-center space-x-2">
                 <Activity className="w-5 h-5" />
-                <span>100% OPERATIONAL</span>
+                <span>OPERATIONAL</span>
               </div>
             </div>
           </div>

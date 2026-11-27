@@ -11,6 +11,8 @@ const DISCIPLINE_OPTIONS: Array<{
   icon: string;
   desc: string;
   allowedBodyParts?: string[];
+  hideSubGroups?: boolean;
+  categories?: Array<{ id: string; label: string; icon: string }>;
 }> = [
   {
     label: 'All Disciplines',
@@ -52,21 +54,45 @@ const DISCIPLINE_OPTIONS: Array<{
     value: 'YOGA',
     icon: '🧘',
     desc: 'Spine mobility, hip opening, balance & restorative flows',
-    allowedBodyParts: ['HIPS', 'HAMSTRINGS', 'BACK', 'CORE', 'QUADRICEPS', 'GLUTES', 'FULL BODY'],
+    hideSubGroups: true,
+    categories: [
+      { id: 'ALL', label: 'All Poses', icon: '🕉️' },
+      { id: 'cat-yoga-standing', label: 'Standing Poses', icon: '🧍' },
+      { id: 'cat-yoga-seated', label: 'Seated & Floor', icon: '🧘' },
+      { id: 'cat-yoga-hip', label: 'Hip Openers', icon: '🦵' },
+      { id: 'cat-yoga-backbend', label: 'Backbends', icon: '🌊' },
+      { id: 'cat-yoga-balance', label: 'Balance & Inversions', icon: '⚖️' },
+      { id: 'cat-yoga-twist', label: 'Twists & Side Bends', icon: '🔄' },
+      { id: 'cat-yoga-restore', label: 'Restorative', icon: '🌙' },
+    ],
   },
   {
-    label: 'Cardio & Running',
+    label: 'Cardio & Conditioning',
     value: 'CARDIO',
     icon: '🏃',
     desc: 'Aerobic capacity, HIIT sprint intervals & ergometer conditioning',
-    allowedBodyParts: ['FULL BODY', 'QUADRICEPS', 'HAMSTRINGS', 'CALVES', 'GLUTES', 'BACK', 'CORE'],
+    hideSubGroups: true,
+    categories: [
+      { id: 'ALL', label: 'All Cardio', icon: '❤️‍🔥' },
+      { id: 'cat-cardio-hiit', label: 'HIIT & Intervals', icon: '⚡' },
+      { id: 'cat-cardio-steady', label: 'Steady State', icon: '🏃' },
+      { id: 'cat-cardio-plyo', label: 'Plyometric & Jumps', icon: '🦘' },
+      { id: 'cat-cardio-machine', label: 'Machine Cardio', icon: '🚴' },
+    ],
   },
   {
     label: 'Mobility & Posture',
     value: 'MOBILITY',
     icon: '🧘‍♂️',
     desc: 'Kinetic chain restoration, joint decompression & corrective drills',
-    allowedBodyParts: ['BACK', 'HIPS', 'SHOULDERS', 'QUADRICEPS', 'HAMSTRINGS', 'CALVES', 'CORE', 'FULL BODY'],
+    hideSubGroups: true,
+    categories: [
+      { id: 'ALL', label: 'All Mobility', icon: '🔗' },
+      { id: 'cat-mob-upper', label: 'Upper Body', icon: '💪' },
+      { id: 'cat-mob-lower', label: 'Lower Body', icon: '🦵' },
+      { id: 'cat-mob-spine', label: 'Spine & Core', icon: '🦴' },
+      { id: 'cat-mob-full', label: 'Full Body Flows', icon: '🌊' },
+    ],
   },
 ];
 
@@ -80,6 +106,7 @@ export const ExerciseLibraryView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
   useEffect(() => {
     workoutService
@@ -94,6 +121,7 @@ export const ExerciseLibraryView: React.FC = () => {
   const handleSelectDiscipline = (disc: Discipline | 'ALL') => {
     setSelectedDiscipline(disc);
     setSelectedSubPartId('ALL');
+    setSelectedCategory('ALL');
     const discMeta = DISCIPLINE_OPTIONS.find((d) => d.value === disc);
     if (discMeta?.allowedBodyParts && selectedBodyPartId !== 'ALL') {
       const currentBp = bodyParts.find((bp) => bp.id === selectedBodyPartId);
@@ -113,11 +141,14 @@ export const ExerciseLibraryView: React.FC = () => {
   useEffect(() => {
     let isActive = true;
     setLoading(true);
+
+    const isCategoryDiscipline = activeDisciplineMeta?.hideSubGroups;
+
     workoutService
       .getExercises({
         discipline: selectedDiscipline === 'ALL' ? undefined : selectedDiscipline,
-        bodyPartId: selectedBodyPartId === 'ALL' ? undefined : selectedBodyPartId,
-        subPartId: selectedSubPartId === 'ALL' ? undefined : selectedSubPartId,
+        bodyPartId: isCategoryDiscipline ? undefined : (selectedBodyPartId === 'ALL' ? undefined : selectedBodyPartId),
+        subPartId: isCategoryDiscipline ? (selectedCategory !== 'ALL' ? selectedCategory : undefined) : (selectedSubPartId === 'ALL' ? undefined : selectedSubPartId),
         q: searchQuery.trim() || undefined,
       })
       .then((res) => {
@@ -140,7 +171,7 @@ export const ExerciseLibraryView: React.FC = () => {
     return () => {
       isActive = false;
     };
-  }, [selectedDiscipline, selectedBodyPartId, selectedSubPartId, searchQuery]);
+  }, [selectedDiscipline, selectedBodyPartId, selectedSubPartId, selectedCategory, searchQuery]);
 
   // Derive available muscle groups specifically for the selected discipline
   const availableBodyParts: BodyPart[] = useMemo(() => {
@@ -178,20 +209,30 @@ export const ExerciseLibraryView: React.FC = () => {
     return availableSubParts.filter((sp) => sp.status === selectedStatusFilter);
   }, [availableSubParts, selectedStatusFilter]);
 
-  // Filter displayed exercises by status tier when selectedSubPartId is ALL
-  const displayedExercises = useMemo(() => {
-    if (selectedStatusFilter === 'ALL' || selectedSubPartId !== 'ALL') {
-      return exercises;
-    }
-    return exercises.filter((ex) => {
-      const exStatus = ex.primarySubPart?.status || 'CORE';
-      return exStatus === selectedStatusFilter;
-    });
-  }, [exercises, selectedStatusFilter, selectedSubPartId]);
-
   const activeDisciplineMeta = useMemo(() => {
     return DISCIPLINE_OPTIONS.find((d) => d.value === selectedDiscipline) || DISCIPLINE_OPTIONS[0];
   }, [selectedDiscipline]);
+
+  // Filter displayed exercises by status tier when selectedSubPartId is ALL, or by category for Yoga/Cardio/Mobility
+  const displayedExercises = useMemo(() => {
+    let list = exercises;
+    if (activeDisciplineMeta?.hideSubGroups && selectedCategory !== 'ALL') {
+      return list.filter((ex) => {
+        if (ex.primarySubPartId === selectedCategory) return true;
+        if ((ex as any).category === selectedCategory) return true;
+        if (ex.yogaCategory && selectedCategory.toLowerCase().includes(ex.yogaCategory.toLowerCase())) return true;
+        if (ex.pattern && selectedCategory.toLowerCase().includes(ex.pattern.toLowerCase())) return true;
+        return false;
+      });
+    }
+    if (selectedStatusFilter === 'ALL' || selectedSubPartId !== 'ALL') {
+      return list;
+    }
+    return list.filter((ex) => {
+      const exStatus = ex.primarySubPart?.status || 'CORE';
+      return exStatus === selectedStatusFilter;
+    });
+  }, [exercises, selectedStatusFilter, selectedSubPartId, activeDisciplineMeta, selectedCategory]);
 
   const selectedBodyPartName = useMemo(() => {
     if (selectedBodyPartId === 'ALL') return 'All Muscle Groups';
@@ -273,11 +314,44 @@ export const ExerciseLibraryView: React.FC = () => {
         </span>
       </div>
 
-      {/* Discipline-Aware Muscle Group Filter Chips */}
+      {/* Discipline-Aware Filter Section */}
       <div className="space-y-3">
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 flex items-center gap-1.5">
+        {activeDisciplineMeta.hideSubGroups && activeDisciplineMeta.categories ? (
+          /* Category-based filters for Yoga / Cardio / Mobility */
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 flex items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5 text-emerald-400" />
+                {activeDisciplineMeta.label} Categories
+              </span>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700/80 flex-shrink-0">
+                {displayedExercises.length} {displayedExercises.length === 1 ? 'Exercise' : 'Exercises'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+              {activeDisciplineMeta.categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`flex-shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    selectedCategory === cat.id
+                      ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 font-bold'
+                      : 'bg-slate-900/70 text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <span>{cat.icon}</span>
+                  <span>{cat.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          /* Muscle-group based filters for Gym / Calisthenics / All */
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5 text-emerald-400" />
               Target Muscle Groups for {activeDisciplineMeta.label}
             </span>
@@ -394,7 +468,9 @@ export const ExerciseLibraryView: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
+    </div>
 
       {/* Exercise Grid */}
       {loading ? (
@@ -439,9 +515,11 @@ export const ExerciseLibraryView: React.FC = () => {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className={`text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border ${statusBadgeColor}`}>
-                        {formatFriendlyMuscleName(ex.primarySubPart?.name)}
+                        {activeDisciplineMeta.hideSubGroups
+                          ? (ex.yogaCategory || ex.category || ex.discipline)
+                          : formatFriendlyMuscleName(ex.primarySubPart?.name)}
                       </span>
-                      {ex.primarySubPart?.status && (
+                      {!activeDisciplineMeta.hideSubGroups && ex.primarySubPart?.status && (
                         <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-mono">
                           {ex.primarySubPart.status}
                         </span>

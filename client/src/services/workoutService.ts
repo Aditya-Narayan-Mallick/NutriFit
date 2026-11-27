@@ -40,6 +40,10 @@ export const workoutService = {
     return api.get(`/workouts/exercises/${id}`);
   },
 
+  async generateExerciseGuide(id: string): Promise<{ exercise: Exercise; guide: any }> {
+    return api.post(`/workouts/exercises/${id}/generate-guide`);
+  },
+
   async getExerciseAlternatives(id: string): Promise<{ alternatives: Exercise[] }> {
     return api.get(`/workouts/exercises/${id}/alternatives`);
   },
@@ -49,7 +53,7 @@ export const workoutService = {
   },
 
   async generatePlan(data: {
-    goal: Goal;
+    goal?: Goal;
     discipline?: Discipline;
     level?: Level;
     daysPerWeek: number;
@@ -57,6 +61,11 @@ export const workoutService = {
     injuries?: string[];
     sessionDurationMin?: number;
     weekStart: string;
+    customDays?: Array<{
+      name: string;
+      dayOffset?: number;
+      blank?: boolean;
+    }>;
   }): Promise<{ message: string; plan: WorkoutPlan }> {
     return api.post('/workouts/plans/generate', data);
   },

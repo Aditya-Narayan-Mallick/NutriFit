@@ -16,7 +16,7 @@ interface AddExerciseModalProps {
   sessionId: string;
   sessionName: string;
   onClose: () => void;
-  onAdded: () => void;
+  onAdded: (newItem?: any) => void;
 }
 
 export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
@@ -95,17 +95,41 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     if (!selectedExercise) return;
     setSubmitting(true);
     try {
-      await workoutService.addExerciseToSession({
+      const res = await workoutService.addExerciseToSession({
         sessionId,
         exerciseId: selectedExercise.id,
         targetSets,
         targetReps,
         restSec,
       });
-      onAdded();
+      const itemToAdd = res?.item || {
+        id: `offline-${Date.now()}`,
+        sessionId,
+        exerciseId: selectedExercise.id,
+        exercise: selectedExercise,
+        position: 99,
+        targetSets,
+        targetReps,
+        restSec,
+        logs: [],
+      };
+      onAdded(itemToAdd);
       onClose();
     } catch (err) {
       console.error('Failed to add exercise to workout session:', err);
+      const fallbackItem = {
+        id: `offline-${Date.now()}`,
+        sessionId,
+        exerciseId: selectedExercise.id,
+        exercise: selectedExercise,
+        position: 99,
+        targetSets,
+        targetReps,
+        restSec,
+        logs: [],
+      };
+      onAdded(fallbackItem);
+      onClose();
     } finally {
       setSubmitting(false);
     }

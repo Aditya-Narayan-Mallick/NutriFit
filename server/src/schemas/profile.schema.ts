@@ -9,6 +9,7 @@ export const profileSchema = z.object({
   activity: z.nativeEnum(ActivityLevel),
   goal: z.nativeEnum(Goal),
   dietType: z.string().optional(),
+  avatar: z.string().optional(),
 });
 
 export const manualTargetOverrideSchema = z.object({

@@ -36,16 +36,21 @@ import {
   Settings2,
   Gauge,
   HeartPulse,
+  X,
 } from 'lucide-react';
 
 interface WeeklyWorkoutPlannerProps {
   workoutPlan?: WorkoutPlan | null;
   onPlanUpdated?: () => void;
+  selectedDate?: string;
+  onSelectDate?: (date: string) => void;
 }
 
 export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
   workoutPlan: initialPlan,
   onPlanUpdated,
+  selectedDate,
+  onSelectDate,
 }) => {
   const [currentPlan, setCurrentPlan] = useState<WorkoutPlan | null>(initialPlan || null);
   const [activeTab, setActiveTab] = useState<'plan' | 'library' | 'analytics'>('plan');
@@ -78,6 +83,102 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
   ]);
 
   const [genError, setGenError] = useState<string | null>(null);
+
+  // Routine Builder Mode: 'ai' or 'manual'
+  const [buildMode, setBuildMode] = useState<'ai' | 'manual'>('ai');
+  const [manualSplitPreset, setManualSplitPreset] = useState<'ppl' | 'upper_lower' | 'full_body' | 'arnold' | 'bro' | 'custom'>('ppl');
+  const [manualDays, setManualDays] = useState<Array<{ name: string; dayOffset: number }>>([
+    { name: 'Push Day (Chest, Shoulders & Triceps)', dayOffset: 0 },
+    { name: 'Pull Day (Back & Biceps)', dayOffset: 1 },
+    { name: 'Legs Day (Quads, Hamstrings & Calves)', dayOffset: 2 },
+  ]);
+  const [manualIncludeExercises, setManualIncludeExercises] = useState(true);
+
+  const applySplitPreset = (preset: 'ppl' | 'upper_lower' | 'full_body' | 'arnold' | 'bro' | 'custom', count?: number) => {
+    setManualSplitPreset(preset);
+    const dayCount = count ?? manualDays.length;
+    let newDays: Array<{ name: string; dayOffset: number }> = [];
+
+    if (preset === 'ppl') {
+      if (dayCount <= 3) {
+        newDays = [
+          { name: 'Push Day (Chest, Shoulders & Triceps)', dayOffset: 0 },
+          { name: 'Pull Day (Back & Biceps)', dayOffset: 1 },
+          { name: 'Legs Day (Quads, Hamstrings & Calves)', dayOffset: 2 },
+        ].slice(0, dayCount);
+      } else {
+        const full = [
+          { name: 'Push Day A (Chest & Triceps)', dayOffset: 0 },
+          { name: 'Pull Day A (Back & Biceps)', dayOffset: 1 },
+          { name: 'Legs Day A (Quads & Calves)', dayOffset: 2 },
+          { name: 'Push Day B (Shoulders & Chest)', dayOffset: 3 },
+          { name: 'Pull Day B (Upper Back & Core)', dayOffset: 4 },
+          { name: 'Legs Day B (Hamstrings & Glutes)', dayOffset: 5 },
+          { name: 'Core & Mobility', dayOffset: 6 },
+        ];
+        newDays = full.slice(0, dayCount);
+      }
+    } else if (preset === 'upper_lower') {
+      const full = [
+        { name: 'Upper Body (Chest & Back Focus)', dayOffset: 0 },
+        { name: 'Lower Body (Quads & Calves)', dayOffset: 1 },
+        { name: 'Upper Body (Shoulders & Arms Focus)', dayOffset: 3 },
+        { name: 'Lower Body (Hamstrings & Glutes)', dayOffset: 4 },
+        { name: 'Arms & Core Finisher', dayOffset: 5 },
+        { name: 'Cardio & Mobility', dayOffset: 6 },
+      ];
+      newDays = full.slice(0, dayCount);
+    } else if (preset === 'full_body') {
+      const full = [
+        { name: 'Full Body (Session A)', dayOffset: 0 },
+        { name: 'Full Body (Session B)', dayOffset: 2 },
+        { name: 'Full Body (Session C)', dayOffset: 4 },
+        { name: 'Core & Conditioning', dayOffset: 5 },
+        { name: 'Active Recovery', dayOffset: 6 },
+      ];
+      newDays = full.slice(0, dayCount);
+    } else if (preset === 'arnold') {
+      const full = [
+        { name: 'Chest & Back', dayOffset: 0 },
+        { name: 'Shoulders & Arms', dayOffset: 1 },
+        { name: 'Legs & Calves', dayOffset: 2 },
+        { name: 'Chest & Back (Pump)', dayOffset: 3 },
+        { name: 'Shoulders & Arms (Volume)', dayOffset: 4 },
+        { name: 'Legs & Core', dayOffset: 5 },
+        { name: 'Mobility & Rest', dayOffset: 6 },
+      ];
+      newDays = full.slice(0, dayCount);
+    } else if (preset === 'bro') {
+      const full = [
+        { name: 'Chest Day', dayOffset: 0 },
+        { name: 'Back Day', dayOffset: 1 },
+        { name: 'Shoulders Day', dayOffset: 2 },
+        { name: 'Legs Day', dayOffset: 3 },
+        { name: 'Arms Day (Biceps & Triceps)', dayOffset: 4 },
+        { name: 'Core & Cardio', dayOffset: 5 },
+        { name: 'Active Recovery', dayOffset: 6 },
+      ];
+      newDays = full.slice(0, dayCount);
+    } else {
+      newDays = Array.from({ length: dayCount }, (_, i) => ({
+        name: manualDays[i]?.name || `Day ${i + 1} Training`,
+        dayOffset: i,
+      }));
+    }
+    setManualDays(newDays);
+  };
+
+  const handleManualDayNameChange = (index: number, newName: string) => {
+    setManualDays((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], name: newName };
+      return copy;
+    });
+  };
+
+  const handleSetManualDayCount = (count: number) => {
+    applySplitPreset(manualSplitPreset, count);
+  };
 
   // Analytics State
   const [analyticsData, setAnalyticsData] = useState<any>(null);
@@ -127,15 +228,25 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
       const diff = monday.getDate() - day + (day === 0 ? -6 : 1);
       monday.setDate(diff);
 
-      const res = await workoutService.generatePlan({
+      const payload: any = {
         goal: genGoal,
         discipline: genDiscipline,
         level: genLevel,
-        daysPerWeek: genDays,
+        daysPerWeek: buildMode === 'manual' ? manualDays.length : genDays,
         availableEquipment: genEquipment,
         injuries: genInjuries,
         weekStart: monday.toISOString().split('T')[0],
-      });
+      };
+
+      if (buildMode === 'manual') {
+        payload.customDays = manualDays.map((d, idx) => ({
+          name: d.name.trim() || `Day ${idx + 1}`,
+          dayOffset: d.dayOffset != null ? d.dayOffset : idx,
+          blank: !manualIncludeExercises,
+        }));
+      }
+
+      const res = await workoutService.generatePlan(payload);
 
       if (res?.plan) {
         setCurrentPlan(res.plan);
@@ -154,12 +265,24 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
 
   const handleQuickRemoveExercise = async (itemId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    // Optimistic removal from local state for immediate feedback
+    setCurrentPlan((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        sessions: prev.sessions.map((sess) => ({
+          ...sess,
+          items: (sess.items || []).filter((it) => it.id !== itemId),
+        })),
+      };
+    });
     try {
       await workoutService.removeExerciseFromSession(itemId);
       loadActivePlan();
       if (onPlanUpdated) onPlanUpdated();
     } catch (err) {
       console.error('Failed to remove exercise:', err);
+      loadActivePlan();
     }
   };
 
@@ -256,12 +379,19 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
                 const isComplete = session.status === 'COMPLETED';
                 const sessionDate = new Date(session.date);
                 const dayName = sessionDate.toLocaleDateString('en-US', { weekday: 'long' });
+                const sessionDateStr = typeof session.date === 'string' ? session.date.split('T')[0] : sessionDate.toISOString().split('T')[0];
+                const isSelected = selectedDate ? sessionDateStr === selectedDate : false;
 
                 return (
                   <div
                     key={session.id}
-                    className={`rounded-3xl border p-5 flex flex-col justify-between transition-all group/card ${
-                      isComplete
+                    onClick={() => {
+                      if (onSelectDate) onSelectDate(sessionDateStr);
+                    }}
+                    className={`rounded-3xl border p-5 flex flex-col justify-between transition-all group/card cursor-pointer ${
+                      isSelected
+                        ? 'ring-2 ring-emerald-500 bg-slate-900/90 border-emerald-500 shadow-xl shadow-emerald-500/10'
+                        : isComplete
                         ? 'bg-emerald-950/15 border-emerald-500/30 shadow-lg shadow-emerald-500/5'
                         : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 shadow-xl'
                     }`}
@@ -270,12 +400,21 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
                       {/* Session Top Bar */}
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] px-3 py-1 rounded-full font-bold uppercase tracking-wider bg-slate-800/90 text-cyan-300 border border-slate-700/60">
+                          <span className={`text-[11px] px-3 py-1 rounded-full font-bold uppercase tracking-wider border ${
+                            isSelected 
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400' 
+                              : 'bg-slate-800/90 text-cyan-300 border-slate-700/60'
+                          }`}>
                             {dayName}
                           </span>
                           {isComplete && (
                             <span className="flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                               <CheckCircle2 className="w-3 h-3" /> Done
+                            </span>
+                          )}
+                          {isSelected && !isComplete && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                              Selected Day
                             </span>
                           )}
                         </div>
@@ -295,8 +434,24 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
                         </div>
                       </div>
 
-                      {/* Day Title & Duration */}
-                      <h3 className="text-lg font-black text-white">{session.name}</h3>
+                      {/* Day Title & Manual Rename Button */}
+                      <div className="flex items-center justify-between gap-2 mt-1">
+                        <h3 className="text-lg font-black text-white truncate" title={session.name}>
+                          {session.name}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditSession(session);
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 hover:text-white border border-slate-700/60 transition-all text-[11px] font-bold shrink-0 cursor-pointer shadow-sm hover:border-cyan-500/40"
+                          title="Change to your own suitable name (e.g. Chest Day, Leg Blast)"
+                        >
+                          <Edit2 className="w-3 h-3 text-cyan-400" />
+                          <span>Rename</span>
+                        </button>
+                      </div>
                       <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
                         <Clock className="w-3.5 h-3.5 text-emerald-400/80" />
                         {session.durationMin || 45} mins • {session.items.length} exercises
@@ -646,93 +801,259 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
         </div>
       )}
 
-      {/* ── GENERATE PLAN MODAL ── */}
+      {/* ── GENERATE PLAN MODAL: AI SUGGESTION & MANUAL ROUTINE BUILDER ── */}
       {showGenerateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5">
-            <div>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase tracking-wider">
-                SMART WORKOUT BUILDER
-              </span>
-              <h2 className="text-xl font-bold text-white tracking-tight mt-1">Build Your Workout Routine</h2>
-              <p className="text-xs text-slate-400">Personalized routine balanced for your fitness goals, level, and equipment.</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+          <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 my-8 max-h-[92vh] flex flex-col">
+            
+            {/* Modal Header */}
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase tracking-wider">
+                  ROUTINE BUILDER
+                </span>
+                <h2 className="text-xl font-bold text-white tracking-tight mt-1">Build Your Workout Routine</h2>
+                <p className="text-xs text-slate-400">Choose an intelligent AI suggestion or build your own custom split manually.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGenerateModal(false)}
+                className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="space-y-4 text-xs">
-              {/* Discipline */}
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">Workout Style</label>
-                <select
-                  value={genDiscipline}
-                  onChange={(e) => setGenDiscipline(e.target.value as Discipline)}
-                  className="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-medium"
-                >
-                  <option value="GYM">Gym (Weights & Machines)</option>
-                  <option value="CALISTHENICS">Bodyweight / Calisthenics</option>
-                  <option value="YOGA">Yoga & Mobility Sequences</option>
-                  <option value="CARDIO">Cardio & Conditioning</option>
-                </select>
-              </div>
+            {/* Mode Switcher Tabs */}
+            <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-800/80 border border-slate-700/80 text-xs shrink-0">
+              <button
+                type="button"
+                onClick={() => setBuildMode('ai')}
+                className={`flex items-center justify-center gap-2 py-2.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  buildMode === 'ai'
+                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Suggestion</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuildMode('manual')}
+                className={`flex items-center justify-center gap-2 py-2.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  buildMode === 'manual'
+                    ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Manual Routine</span>
+              </button>
+            </div>
 
-              {/* Goal */}
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">Primary Fitness Goal</label>
-                <select
-                  value={genGoal}
-                  onChange={(e) => setGenGoal(e.target.value as Goal)}
-                  className="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-medium"
-                >
-                  <option value="MUSCLE_GROWTH">Build Muscle (Hypertrophy)</option>
-                  <option value="FAT_LOSS">Fat Loss & Conditioning</option>
-                  <option value="LEAN_MUSCLE">Lean Muscle & Athletic Strength</option>
-                  <option value="BULK">Heavy Mass Bulking</option>
-                  <option value="MAINTAIN">General Fitness & Health</option>
-                </select>
-              </div>
+            {/* Form Fields - Scrollable */}
+            <div className="space-y-4 text-xs overflow-y-auto pr-1 flex-1">
+              {buildMode === 'ai' ? (
+                <>
+                  {/* Discipline */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">Workout Style</label>
+                    <select
+                      value={genDiscipline}
+                      onChange={(e) => setGenDiscipline(e.target.value as Discipline)}
+                      className="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-medium focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="GYM">Gym (Weights & Machines)</option>
+                      <option value="CALISTHENICS">Bodyweight / Calisthenics</option>
+                      <option value="YOGA">Yoga & Mobility Sequences</option>
+                      <option value="CARDIO">Cardio & Conditioning</option>
+                    </select>
+                  </div>
 
-              {/* Days Per Week */}
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">
-                  Training Frequency: <strong className="text-emerald-400">{genDays} Days / Week</strong>
-                </label>
-                <div className="grid grid-cols-5 gap-2">
-                  {[2, 3, 4, 5, 6].map((d) => (
+                  {/* Goal */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">Primary Fitness Goal</label>
+                    <select
+                      value={genGoal}
+                      onChange={(e) => setGenGoal(e.target.value as Goal)}
+                      className="w-full p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-medium focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="MUSCLE_GROWTH">Build Muscle (Hypertrophy)</option>
+                      <option value="FAT_LOSS">Fat Loss & Conditioning</option>
+                      <option value="LEAN_MUSCLE">Lean Muscle & Athletic Strength</option>
+                      <option value="BULK">Heavy Mass Bulking</option>
+                      <option value="MAINTAIN">General Fitness & Health</option>
+                    </select>
+                  </div>
+
+                  {/* Days Per Week */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">
+                      Training Frequency: <strong className="text-emerald-400">{genDays} Days / Week</strong>
+                    </label>
+                    <div className="grid grid-cols-5 gap-2">
+                      {[2, 3, 4, 5, 6].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setGenDays(d)}
+                          className={`py-2 rounded-xl font-bold text-xs transition-all ${
+                            genDays === d
+                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {d} Days
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Level */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">Experience Level</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as Level[]).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setGenLevel(lvl)}
+                          className={`py-2 rounded-xl font-bold text-xs transition-all ${
+                            genLevel === lvl
+                              ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {lvl === 'BEGINNER' ? 'Beginner' : lvl === 'INTERMEDIATE' ? 'Intermediate' : 'Advanced'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Manual Mode: Split Template Presets */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">Choose Split Structure</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'ppl', label: 'Push / Pull / Legs' },
+                        { id: 'upper_lower', label: 'Upper / Lower' },
+                        { id: 'full_body', label: 'Full Body' },
+                        { id: 'arnold', label: 'Arnold Split' },
+                        { id: 'bro', label: 'Body Part (Bro)' },
+                        { id: 'custom', label: 'Custom Names' },
+                      ].map((split) => (
+                        <button
+                          key={split.id}
+                          type="button"
+                          onClick={() => applySplitPreset(split.id as any)}
+                          className={`p-2 rounded-xl text-left border transition-all ${
+                            manualSplitPreset === split.id
+                              ? 'bg-cyan-500/10 border-cyan-400 text-cyan-300 font-bold shadow-sm'
+                              : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <div className="text-[11px] leading-tight font-semibold">{split.label}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Manual Frequency: Number of Days */}
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1.5">
+                      Training Days: <strong className="text-cyan-400">{manualDays.length} Days / Week</strong>
+                    </label>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {[2, 3, 4, 5, 6, 7].map((count) => (
+                        <button
+                          key={count}
+                          type="button"
+                          onClick={() => handleSetManualDayCount(count)}
+                          className={`py-1.5 rounded-xl font-bold text-xs transition-all ${
+                            manualDays.length === count
+                              ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {count}d
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Editable Day Names */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-slate-300 font-semibold">
+                        Customize Training Day Names
+                      </label>
+                      <span className="text-[10px] text-slate-400">Type any custom name</span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {manualDays.map((dayItem, idx) => (
+                        <div key={idx} className="p-2.5 rounded-2xl bg-slate-800/60 border border-slate-700/60 space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-slate-700 text-cyan-300 shrink-0">
+                              Day {idx + 1}
+                            </span>
+                            <input
+                              type="text"
+                              value={dayItem.name}
+                              onChange={(e) => handleManualDayNameChange(idx, e.target.value)}
+                              placeholder={`Name for Day ${idx + 1} (e.g. Push Day, Chest Blaster)...`}
+                              className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500"
+                              required
+                            />
+                          </div>
+
+                          {/* Quick Chips for this day */}
+                          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 pl-1">
+                            {['Push Day', 'Pull Day', 'Legs Day', 'Chest', 'Back', 'Arms', 'Upper', 'Lower', 'Cardio'].map((chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                onClick={() => handleManualDayNameChange(idx, chip)}
+                                className="text-[9px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 hover:text-cyan-300 hover:bg-slate-700 shrink-0 border border-slate-700/40"
+                              >
+                                {chip}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Option: Pre-fill exercises or blank */}
+                  <div className="p-3 rounded-2xl bg-slate-800/40 border border-slate-700/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-slate-200">Include Recommended Exercises</div>
+                      <div className="text-[10px] text-slate-400">
+                        {manualIncludeExercises
+                          ? 'Intelligently matches exercises to each named day'
+                          : 'Creates empty days ready for you to pick exercises manually from library'}
+                      </div>
+                    </div>
                     <button
-                      key={d}
                       type="button"
-                      onClick={() => setGenDays(d)}
-                      className={`py-2 rounded-xl font-bold text-xs transition-all ${
-                        genDays === d
-                          ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      onClick={() => setManualIncludeExercises(!manualIncludeExercises)}
+                      className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                        manualIncludeExercises ? 'bg-cyan-500' : 'bg-slate-700'
                       }`}
                     >
-                      {d} Days
+                      <div
+                        className={`w-4 h-4 rounded-full bg-white transition-transform absolute top-1 ${
+                          manualIncludeExercises ? 'left-6' : 'left-1'
+                        }`}
+                      />
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Level */}
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1.5">Experience Level</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as Level[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setGenLevel(lvl)}
-                      className={`py-2 rounded-xl font-bold text-xs transition-all ${
-                        genLevel === lvl
-                          ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {lvl === 'BEGINNER' ? 'Beginner' : lvl === 'INTERMEDIATE' ? 'Intermediate' : 'Advanced'}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  </div>
+                </>
+              )}
 
               {genError && (
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
@@ -741,19 +1062,31 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
               )}
             </div>
 
-            <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-800">
+            {/* Modal Footer */}
+            <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-800 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowGenerateModal(false)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleGeneratePlan}
                 disabled={loading}
-                className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all disabled:opacity-50"
+                className={`px-6 py-2.5 rounded-xl font-black text-xs shadow-lg transition-all disabled:opacity-50 cursor-pointer ${
+                  buildMode === 'manual'
+                    ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-cyan-500/20'
+                    : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+                }`}
               >
-                {loading ? 'Creating Routine...' : 'Build My Routine 🚀'}
+                {loading 
+                  ? 'Building Routine...' 
+                  : buildMode === 'manual' 
+                  ? 'Create Manual Routine ✨' 
+                  : 'Build My Routine 🚀'
+                }
               </button>
             </div>
           </div>
@@ -766,7 +1099,27 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
           sessionId={addExerciseSession.id}
           sessionName={addExerciseSession.name}
           onClose={() => setAddExerciseSession(null)}
-          onAdded={() => {
+          onAdded={(newItem) => {
+            if (newItem) {
+              setCurrentPlan((prev) => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  sessions: prev.sessions.map((sess) => {
+                    if (sess.id === addExerciseSession.id) {
+                      const currentItems = sess.items || [];
+                      const exists = currentItems.some((it) => it.id === newItem.id);
+                      if (exists) return sess;
+                      return {
+                        ...sess,
+                        items: [...currentItems, newItem],
+                      };
+                    }
+                    return sess;
+                  }),
+                };
+              });
+            }
             loadActivePlan();
             if (onPlanUpdated) onPlanUpdated();
           }}
@@ -823,7 +1176,19 @@ export const WeeklyWorkoutPlanner: React.FC<WeeklyWorkoutPlannerProps> = ({
         <ExerciseSwapModal
           item={swapItem}
           onClose={() => setSwapItem(null)}
-          onSwapped={() => {
+          onSwapped={(updatedItem) => {
+            if (updatedItem) {
+              setCurrentPlan((prev) => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  sessions: prev.sessions.map((sess) => ({
+                    ...sess,
+                    items: (sess.items || []).map((it) => (it.id === updatedItem.id ? updatedItem : it)),
+                  })),
+                };
+              });
+            }
             loadActivePlan();
             if (onPlanUpdated) onPlanUpdated();
           }}

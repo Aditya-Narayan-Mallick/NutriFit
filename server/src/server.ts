@@ -1,3 +1,6 @@
+import dns from 'dns';
+dns.setDefaultResultOrder('ipv4first');
+
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -16,13 +19,34 @@ app.use(
     crossOriginEmbedderPolicy: false,
   })
 );
+const allowedOrigins = [
+  env.CLIENT_URL,
+  'http://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
 app.use(
   cors({
-    origin: env.CLIENT_URL,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. mobile apps native requests, curl, server-to-server)
+      if (!origin) return callback(null, true);
+      if (
+        allowedOrigins.includes(origin) ||
+        origin.startsWith('http://192.168.') ||
+        origin.startsWith('http://10.0.2.2') ||
+        origin.startsWith('http://localhost:')
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 app.use(cookieParser());
 
 // Static Media Demonstration Endpoints
@@ -33,6 +57,7 @@ const muscleDataPath = fs.existsSync(path.resolve(process.cwd(), 'muscle_data'))
 app.use('/media/gymgifs', express.static(path.join(muscleDataPath, 'ExerciseGymGifsDB-main', 'ExerciseGymGifsDB-main')));
 app.use('/media/exercises', express.static(path.join(muscleDataPath, 'exercises-gifs-main', 'exercises-gifs-main', 'assets')));
 app.use('/media/images', express.static(path.join(muscleDataPath, 'exercises-dataset-main', 'exercises-dataset-main', 'images')));
+app.use('/media/yoga', express.static(path.join(muscleDataPath, 'yoga')));
 
 // Rate Limiter
 const apiLimiter = rateLimit({

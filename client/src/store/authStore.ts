@@ -13,7 +13,9 @@ interface AuthState {
 
   setTransitioning: (val: boolean) => void;
   login: (email: string, pass: string) => Promise<void>;
-  register: (email: string, pass: string) => Promise<void>;
+  register: (email: string, pass: string) => Promise<{ requiresVerification?: boolean }>;
+  verifyOtpAndLogin: (email: string, otp: string) => Promise<void>;
+  googleLogin: (idToken: string) => Promise<void>;
   saveProfile: (profile: Partial<Profile>) => Promise<void>;
   logout: () => void;
   deleteAccount: () => Promise<void>;
@@ -27,72 +29,55 @@ export const useAuthStore = create<AuthState>((set) => ({
   profile: null,
   token: authService.getToken(),
   isAuthenticated: Boolean(authService.getToken()),
-  isLoading: Boolean(authService.getToken()),
+  isLoading: true, // Initially true while silent refresh checks cookie on startup
   isTransitioning: false,
   error: null,
 
   setTransitioning: (val: boolean) => set({ isTransitioning: val }),
 
   initAuth: async () => {
-    const token = authService.getToken();
-    if (!token) {
-      set({ isLoading: false, isAuthenticated: false, user: null, profile: null });
-      return;
-    }
+    const isAuthPage = typeof window !== 'undefined' && 
+      ['/login', '/register', '/auth', '/signin', '/signup', '/reset-password', '/verify-email'].some(p => 
+        window.location.pathname.toLowerCase().startsWith(p)
+      );
 
     try {
       set({ isLoading: true });
-      // Race getMe against a 2.5s fallback timeout to prevent stalls
-      const timeoutPromise = new Promise<{ user: any; profile: any }>((_, reject) =>
-        setTimeout(() => reject(new Error('Auth validation timeout')), 2500)
-      );
-
-      const res = await Promise.race([authService.getMe(), timeoutPromise]);
-      const effectiveUser = res.user;
-      const effectiveProfile = res.profile || (res.user as any)?.profile || null;
-
-      set({
-        user: effectiveUser,
-        profile: effectiveProfile,
-        isAuthenticated: true,
-        isLoading: false,
-        error: null,
-      });
+      // On page load/reload, exchange the httpOnly refresh cookie for an in-memory access token (AR-2.10)
+      const res = await authService.refreshToken();
+      if (res && res.token) {
+        const me = await authService.getMe();
+        set({
+          user: me.user,
+          profile: me.profile || (me.user as any)?.profile || null,
+          token: res.token,
+          isAuthenticated: true,
+          isLoading: false,
+          error: null,
+        });
+        return;
+      }
     } catch {
-      // Token might be expired or invalid
-      authService.logout();
-      set({
-        user: null,
-        profile: null,
-        token: null,
-        isAuthenticated: false,
-        isLoading: false,
-      });
+      // Cookie is missing, expired, or invalid
     }
+
+    if (!isAuthPage) {
+      authService.logout();
+    }
+
+    set({
+      user: null,
+      profile: null,
+      token: null,
+      isAuthenticated: false,
+      isLoading: false,
+    });
   },
 
   demoLogin: async () => {
     try {
-      set({ isLoading: true });
-      // Use demo account
-      const demoEmail = 'demo@nutrifit.io';
-      const demoPass = 'Password123!';
-      let res;
-      try {
-        res = await authService.login(demoEmail, demoPass);
-      } catch {
-        res = await authService.register(demoEmail, demoPass);
-        await authService.saveProfile({
-          dob: '1998-06-15',
-          sex: 'MALE',
-          heightCm: 178,
-          weightKg: 74,
-          activity: 'MODERATE',
-          goal: 'MAINTAIN',
-          dietType: 'NON_VEG',
-        });
-      }
-
+      set({ isLoading: true, error: null });
+      const res = await authService.demoSandbox();
       const me = await authService.getMe();
       set({
         user: me.user,
@@ -105,11 +90,12 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (err: any) {
       set({ isLoading: false, error: err.message });
+      throw err;
     }
   },
 
   login: async (email: string, pass: string) => {
-    set({ isLoading: true, error: null });
+    set({ error: null, isAuthenticated: false, user: null, token: null });
     try {
       const res = await authService.login(email, pass);
       const me = await authService.getMe();
@@ -122,7 +108,16 @@ export const useAuthStore = create<AuthState>((set) => ({
         isTransitioning: true,
       });
     } catch (err: any) {
-      set({ isLoading: false, error: err.message });
+      authService.logout();
+      set({
+        user: null,
+        profile: null,
+        token: null,
+        isAuthenticated: false,
+        isLoading: false,
+        isTransitioning: false,
+        error: err.message,
+      });
       throw err;
     }
   },
@@ -131,6 +126,43 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await authService.register(email, pass);
+      set({ isLoading: false });
+      return { requiresVerification: res.requiresVerification };
+    } catch (err: any) {
+      set({
+        isLoading: false,
+        error: err.message,
+      });
+      throw err;
+    }
+  },
+
+  verifyOtpAndLogin: async (email: string, otp: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await authService.verifyOtp(email, otp);
+      const me = await authService.getMe();
+      set({
+        user: me.user,
+        profile: me.profile,
+        token: res.token || null,
+        isAuthenticated: true,
+        isLoading: false,
+        isTransitioning: true,
+      });
+    } catch (err: any) {
+      set({
+        isLoading: false,
+        error: err.message,
+      });
+      throw err;
+    }
+  },
+
+  googleLogin: async (idToken: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await authService.googleLogin(idToken);
       const me = await authService.getMe();
       set({
         user: me.user,
@@ -141,7 +173,16 @@ export const useAuthStore = create<AuthState>((set) => ({
         isTransitioning: true,
       });
     } catch (err: any) {
-      set({ isLoading: false, error: err.message });
+      authService.logout();
+      set({
+        user: null,
+        profile: null,
+        token: null,
+        isAuthenticated: false,
+        isLoading: false,
+        isTransitioning: false,
+        error: err.message,
+      });
       throw err;
     }
   },
