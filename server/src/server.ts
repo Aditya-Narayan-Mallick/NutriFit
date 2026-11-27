@@ -29,11 +29,13 @@ const allowedOrigins = [
 
 app.use(
   cors({
-    origin: (origin, callback) => {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       // Allow requests with no origin (e.g. mobile apps native requests, curl, server-to-server)
       if (!origin) return callback(null, true);
       if (
+        env.CLIENT_URL === '*' ||
         allowedOrigins.includes(origin) ||
+        origin.endsWith('.vercel.app') ||
         origin.startsWith('http://192.168.') ||
         origin.startsWith('http://10.0.2.2') ||
         origin.startsWith('http://localhost:')
