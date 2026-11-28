@@ -43,7 +43,29 @@ export const useAuthStore = create<AuthState>((set) => ({
 
     try {
       set({ isLoading: true });
-      // On page load/reload, exchange the httpOnly refresh cookie for an in-memory access token (AR-2.10)
+
+      // 1. Check if we already have a saved token in localStorage
+      const existingToken = authService.getToken();
+      if (existingToken) {
+        try {
+          const me = await authService.getMe();
+          if (me && me.user) {
+            set({
+              user: me.user,
+              profile: me.profile || (me.user as any)?.profile || null,
+              token: existingToken,
+              isAuthenticated: true,
+              isLoading: false,
+              error: null,
+            });
+            return;
+          }
+        } catch {
+          // Token expired or invalid, fall through to refresh
+        }
+      }
+
+      // 2. Exchange refresh token / cookie for a fresh access token
       const res = await authService.refreshToken();
       if (res && res.token) {
         const me = await authService.getMe();
@@ -58,7 +80,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         return;
       }
     } catch {
-      // Cookie is missing, expired, or invalid
+      // Refresh token is missing, expired, or invalid
     }
 
     if (!isAuthPage) {

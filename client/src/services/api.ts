@@ -53,9 +53,11 @@ class ApiClient {
 
     this.refreshPromise = (async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
+      // Allow 20s to account for Render idle spin-up
+      const timeout = setTimeout(() => controller.abort(), 20000);
 
       try {
+        const storedRefresh = tokenStorage.getRefreshToken();
         const res = await fetch(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
@@ -63,6 +65,7 @@ class ApiClient {
             'Content-Type': 'application/json',
             'X-Client': 'web',
           },
+          body: JSON.stringify({ refreshToken: storedRefresh }),
           signal: controller.signal,
         });
 
@@ -74,6 +77,9 @@ class ApiClient {
         const data = await res.json();
         if (data.token) {
           tokenStorage.setAccessToken(data.token);
+          if (data.refreshToken) {
+            tokenStorage.setRefreshToken(data.refreshToken);
+          }
           return data.token;
         }
         return null;

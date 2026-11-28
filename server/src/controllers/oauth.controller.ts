@@ -11,16 +11,16 @@ const googleClient = new OAuth2Client();
 
 const ACCESS_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: true,
+  sameSite: 'none' as const,
   maxAge: 15 * 60 * 1000,
   path: '/',
 };
 
 const REFRESH_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: true,
+  sameSite: 'none' as const,
   maxAge: 7 * 24 * 60 * 60 * 1000,
   path: '/',
 };
@@ -112,22 +112,14 @@ export async function googleAuth(req: Request, res: Response): Promise<void> {
         ip,
       });
 
-      if (!isMobileClient) {
-        res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-        res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-        res.status(200).json({
-          message: 'Google sign-in successful.',
-          user: { id: user.id, email: user.email, role: user.role, profile: user.profile },
-          token: accessToken,
-        });
-      } else {
-        res.status(200).json({
-          message: 'Google sign-in successful.',
-          user: { id: user.id, email: user.email, role: user.role, profile: user.profile },
-          token: accessToken,
-          refreshToken,
-        });
-      }
+      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+      res.status(200).json({
+        message: 'Google sign-in successful.',
+        user: { id: user.id, email: user.email, role: user.role, profile: user.profile },
+        token: accessToken,
+        refreshToken,
+      });
       return;
     }
 
@@ -175,22 +167,14 @@ export async function googleAuth(req: Request, res: Response): Promise<void> {
         ip,
       });
 
-      if (!isMobileClient) {
-        res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-        res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-        res.status(200).json({
-          message: 'Google account linked and signed in.',
-          user: { id: existingUser.id, email: existingUser.email, role: existingUser.role, profile: existingUser.profile },
-          token: accessToken,
-        });
-      } else {
-        res.status(200).json({
-          message: 'Google account linked and signed in.',
-          user: { id: existingUser.id, email: existingUser.email, role: existingUser.role, profile: existingUser.profile },
-          token: accessToken,
-          refreshToken,
-        });
-      }
+      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+      res.status(200).json({
+        message: 'Google account linked and signed in.',
+        user: { id: existingUser.id, email: existingUser.email, role: existingUser.role, profile: existingUser.profile },
+        token: accessToken,
+        refreshToken,
+      });
       return;
     }
 
@@ -252,24 +236,15 @@ export async function googleAuth(req: Request, res: Response): Promise<void> {
       ip,
     });
 
-    if (!isMobileClient) {
-      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-      res.status(201).json({
-        message: 'Google account registered successfully.',
-        user: { id: newUser.id, email: newUser.email, role: newUser.role, profile: null },
-        token: accessToken,
-        requiresOnboarding: true,
-      });
-    } else {
-      res.status(201).json({
-        message: 'Google account registered successfully.',
-        user: { id: newUser.id, email: newUser.email, role: newUser.role, profile: null },
-        token: accessToken,
-        refreshToken,
-        requiresOnboarding: true,
-      });
-    }
+    res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+    res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.status(201).json({
+      message: 'Google account registered successfully.',
+      user: { id: newUser.id, email: newUser.email, role: newUser.role, profile: null },
+      token: accessToken,
+      refreshToken,
+      requiresOnboarding: true,
+    });
   } catch (err: any) {
     console.warn('⚠️ [OAuth:Google] Error:', err?.message || err);
     res.status(401).json({

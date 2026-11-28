@@ -27,6 +27,9 @@ export const authService = {
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
     }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
+    }
     return res;
   },
 
@@ -35,6 +38,9 @@ export const authService = {
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
     }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
+    }
     return res;
   },
 
@@ -42,6 +48,9 @@ export const authService = {
     const res = await api.post<AuthResponse>('/auth/oauth/google', { idToken });
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
+    }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
     }
     return res;
   },
@@ -55,9 +64,13 @@ export const authService = {
   },
 
   async refreshToken(): Promise<AuthResponse> {
-    const res = await api.post<AuthResponse>('/auth/refresh');
+    const storedRefresh = tokenStorage.getRefreshToken();
+    const res = await api.post<AuthResponse>('/auth/refresh', { refreshToken: storedRefresh });
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
+    }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
     }
     return res;
   },
@@ -79,6 +92,9 @@ export const authService = {
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
     }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
+    }
     return res;
   },
 
@@ -90,6 +106,9 @@ export const authService = {
     const res = await api.post<AuthResponse>('/auth/demo');
     if (res.token) {
       tokenStorage.setAccessToken(res.token);
+    }
+    if ((res as any).refreshToken) {
+      tokenStorage.setRefreshToken((res as any).refreshToken);
     }
     return res;
   },

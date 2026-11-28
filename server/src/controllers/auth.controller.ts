@@ -28,24 +28,24 @@ import { logAuditEvent } from '../services/audit.service.js';
 
 const ACCESS_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: true,
+  sameSite: 'none' as const,
   maxAge: 15 * 60 * 1000, // 15 minutes
   path: '/',
 };
 
 const REFRESH_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: true,
+  sameSite: 'none' as const,
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   path: '/',
 };
 
 const CLEAR_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: true,
+  sameSite: 'none' as const,
   path: '/',
 };
 
@@ -258,32 +258,19 @@ export async function login(req: Request, res: Response): Promise<void> {
       ip,
     });
 
-    if (!isMobileClient) {
-      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-      res.status(200).json({
-        message: 'Login successful.',
-        user: {
-          id: user.id,
-          email: user.email,
-          role: effectiveRole,
-          profile: user.profile,
-        },
-        token: accessToken,
-      });
-    } else {
-      res.status(200).json({
-        message: 'Login successful.',
-        user: {
-          id: user.id,
-          email: user.email,
-          role: effectiveRole,
-          profile: user.profile,
-        },
-        token: accessToken,
-        refreshToken,
-      });
-    }
+    res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+    res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.status(200).json({
+      message: 'Login successful.',
+      user: {
+        id: user.id,
+        email: user.email,
+        role: effectiveRole,
+        profile: user.profile,
+      },
+      token: accessToken,
+      refreshToken,
+    });
   } catch (err: any) {
     console.warn('⚠️ [Auth:Login] Database error / timeout:', err?.message || err);
 
@@ -375,22 +362,14 @@ export async function refreshTokenHandler(req: Request, res: Response): Promise<
       ip,
     });
 
-    if (!isMobileClient) {
-      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-      res.cookie('refreshToken', newRefreshToken, REFRESH_COOKIE_OPTIONS);
-      res.status(200).json({
-        message: 'Token refreshed successfully.',
-        token: accessToken,
-        user,
-      });
-    } else {
-      res.status(200).json({
-        message: 'Token refreshed successfully.',
-        token: accessToken,
-        refreshToken: newRefreshToken,
-        user,
-      });
-    }
+    res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+    res.cookie('refreshToken', newRefreshToken, REFRESH_COOKIE_OPTIONS);
+    res.status(200).json({
+      message: 'Token refreshed successfully.',
+      token: accessToken,
+      refreshToken: newRefreshToken,
+      user,
+    });
   } catch (err: any) {
     console.warn('⚠️ [Auth:RefreshToken] Token rotation failed:', err?.message || err);
     res.clearCookie('refreshToken', CLEAR_COOKIE_OPTIONS);
@@ -796,34 +775,20 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
       ip,
     });
 
-    if (!isMobileClient) {
-      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-      res.status(200).json({
-        message: 'Email address verified successfully!',
-        verified: true,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          profile: user.profile,
-        },
-        token: accessToken,
-      });
-    } else {
-      res.status(200).json({
-        message: 'Email address verified successfully!',
-        verified: true,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          profile: user.profile,
-        },
-        token: accessToken,
-        refreshToken,
-      });
-    }
+    res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+    res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.status(200).json({
+      message: 'Email address verified successfully!',
+      verified: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        profile: user.profile,
+      },
+      token: accessToken,
+      refreshToken,
+    });
   } catch (err: any) {
     res.status(500).json({ message: 'Failed to verify OTP code.' });
   }
@@ -932,32 +897,19 @@ export async function createDemoSandbox(req: Request, res: Response): Promise<vo
       ip,
     });
 
-    if (!isMobileClient) {
-      res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
-      res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
-      res.status(201).json({
-        message: 'Sandbox demo session created successfully.',
-        user: {
-          id: demoUser.id,
-          email: demoUser.email,
-          role: 'USER',
-          isDemo: true,
-        },
-        token: accessToken,
-      });
-    } else {
-      res.status(201).json({
-        message: 'Sandbox demo session created successfully.',
-        user: {
-          id: demoUser.id,
-          email: demoUser.email,
-          role: 'USER',
-          isDemo: true,
-        },
-        token: accessToken,
-        refreshToken,
-      });
-    }
+    res.cookie('accessToken', accessToken, ACCESS_COOKIE_OPTIONS);
+    res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.status(201).json({
+      message: 'Sandbox demo session created successfully.',
+      user: {
+        id: demoUser.id,
+        email: demoUser.email,
+        role: 'USER',
+        isDemo: true,
+      },
+      token: accessToken,
+      refreshToken,
+    });
   } catch (err: any) {
     console.warn('⚠️ [Auth:DemoSandbox] DB error:', err?.message || err);
     const fallbackId = 'demo-user-id';
