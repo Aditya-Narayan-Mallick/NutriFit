@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { BodyPart, Exercise, Discipline, SubPartStatus, SubPart } from '../../types/workout';
+import { BodyPart, Exercise, Discipline, SubPart } from '../../types/workout';
 import { workoutService } from '../../services/workoutService';
 import { formatFriendlyMuscleName } from '../../utils/workoutMath';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
@@ -102,7 +102,6 @@ export const ExerciseLibraryView: React.FC = () => {
   const [selectedDiscipline, setSelectedDiscipline] = useState<Discipline | 'ALL'>('ALL');
   const [selectedBodyPartId, setSelectedBodyPartId] = useState<string>('ALL');
   const [selectedSubPartId, setSelectedSubPartId] = useState<string>('ALL');
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<SubPartStatus | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
@@ -203,17 +202,11 @@ export const ExerciseLibraryView: React.FC = () => {
     return currentBp?.subParts || [];
   }, [availableBodyParts, selectedBodyPartId]);
 
-  // Filter sub-groups by status tier (CORE / VIEW / SUPPORT)
-  const filteredSubParts = useMemo(() => {
-    if (selectedStatusFilter === 'ALL') return availableSubParts;
-    return availableSubParts.filter((sp) => sp.status === selectedStatusFilter);
-  }, [availableSubParts, selectedStatusFilter]);
-
   const activeDisciplineMeta = useMemo(() => {
     return DISCIPLINE_OPTIONS.find((d) => d.value === selectedDiscipline) || DISCIPLINE_OPTIONS[0];
   }, [selectedDiscipline]);
 
-  // Filter displayed exercises by status tier when selectedSubPartId is ALL, or by category for Yoga/Cardio/Mobility
+  // Filter displayed exercises by category for Yoga/Cardio/Mobility
   const displayedExercises = useMemo(() => {
     let list = exercises;
     if (activeDisciplineMeta?.hideSubGroups && selectedCategory !== 'ALL') {
@@ -225,14 +218,8 @@ export const ExerciseLibraryView: React.FC = () => {
         return false;
       });
     }
-    if (selectedStatusFilter === 'ALL' || selectedSubPartId !== 'ALL') {
-      return list;
-    }
-    return list.filter((ex) => {
-      const exStatus = ex.primarySubPart?.status || 'CORE';
-      return exStatus === selectedStatusFilter;
-    });
-  }, [exercises, selectedStatusFilter, selectedSubPartId, activeDisciplineMeta, selectedCategory]);
+    return list;
+  }, [exercises, activeDisciplineMeta, selectedCategory]);
 
   const selectedBodyPartName = useMemo(() => {
     if (selectedBodyPartId === 'ALL') return 'All Muscle Groups';
@@ -387,37 +374,12 @@ export const ExerciseLibraryView: React.FC = () => {
         {/* Sub-Groups Hierarchical Filter Section (SRS WR-1.1, WR-1.2, Appendix A) */}
         {availableSubParts.length > 0 && (
           <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 space-y-3 shadow-inner">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-bold text-white uppercase tracking-wider">
                   {selectedBodyPartName} Sub-Groups ({availableSubParts.length})
                 </span>
-              </div>
-
-              {/* Status Tiers (WR-1.2b: CORE, VIEW, SUPPORT) */}
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                <span className="text-[10px] text-slate-400 font-medium mr-1 hidden sm:inline">Tier:</span>
-                {(
-                  [
-                    { label: 'All Statuses', val: 'ALL' },
-                    { label: 'Core Heads', val: 'CORE' },
-                    { label: 'Detailed Views', val: 'VIEW' },
-                    { label: 'Support & Rehab', val: 'SUPPORT' },
-                  ] as Array<{ label: string; val: SubPartStatus | 'ALL' }>
-                ).map((t) => (
-                  <button
-                    key={t.val}
-                    onClick={() => setSelectedStatusFilter(t.val)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition-all ${
-                      selectedStatusFilter === t.val
-                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold shadow-sm'
-                        : 'bg-slate-800/50 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
               </div>
             </div>
 
@@ -433,14 +395,8 @@ export const ExerciseLibraryView: React.FC = () => {
               >
                 All Sub-Groups
               </button>
-              {filteredSubParts.map((sp) => {
+              {availableSubParts.map((sp) => {
                 const isSelected = selectedSubPartId === sp.id;
-                const statusColor =
-                  sp.status === 'CORE'
-                    ? 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30'
-                    : sp.status === 'VIEW'
-                    ? 'text-cyan-300 bg-cyan-500/15 border-cyan-500/30'
-                    : 'text-amber-300 bg-amber-500/15 border-amber-500/30';
 
                 return (
                   <button
@@ -453,15 +409,6 @@ export const ExerciseLibraryView: React.FC = () => {
                     }`}
                   >
                     <span>{sp.name}</span>
-                    {sp.status && (
-                      <span
-                        className={`text-[9px] px-1 py-0.2 rounded border font-bold uppercase ${
-                          isSelected ? 'bg-slate-900/30 text-slate-950 border-slate-900/40' : statusColor
-                        }`}
-                      >
-                        {sp.status}
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -481,16 +428,15 @@ export const ExerciseLibraryView: React.FC = () => {
       ) : displayedExercises.length === 0 ? (
         <div className="text-center py-12 bg-slate-900/40 rounded-3xl border border-slate-800 space-y-3">
           <p className="text-sm text-slate-400">No exercises found matching your active filters.</p>
-          {(selectedStatusFilter !== 'ALL' || selectedSubPartId !== 'ALL' || selectedBodyPartId !== 'ALL') && (
+          {(selectedSubPartId !== 'ALL' || selectedBodyPartId !== 'ALL') && (
             <button
               onClick={() => {
-                setSelectedStatusFilter('ALL');
                 setSelectedSubPartId('ALL');
                 setSelectedBodyPartId('ALL');
               }}
               className="px-3.5 py-1.5 rounded-xl bg-slate-800 text-cyan-300 hover:bg-slate-700 text-xs font-semibold"
             >
-              Reset Muscle & Tier Filters
+              Reset Muscle Filters
             </button>
           )}
         </div>
