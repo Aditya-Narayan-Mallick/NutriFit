@@ -34,7 +34,7 @@ import { FoodSearchModal } from './components/nutrition/FoodSearchModal';
 import { FastLogModal } from './components/ai/FastLogModal';
 import { TargetOverrideModal } from './components/nutrition/TargetOverrideModal';
 import { AICoachDrawer } from './components/ai/AICoachDrawer';
-import { AIChatWidget } from './components/ai/AIChatWidget';
+// Temporarily hidden: import { AIChatWidget } from './components/ai/AIChatWidget';
 import { AuthModal } from './components/auth/AuthModal';
 import { HelpDeskModal } from './components/helpdesk/HelpDeskModal';
 import { WeightTrackerModal } from './components/profile/WeightTrackerModal';
@@ -1286,8 +1286,9 @@ export default function App() {
         onClose={() => setShowAICoach(false)}
       />
 
-      {/* Floating Evidence-Based Health Advisor Chatbot */}
+      {/* Floating Evidence-Based Health Advisor Chatbot (temporarily hidden)
       <AIChatWidget dailyData={dailyData} />
+      */}
 
       <AuthModal
         isOpen={showAuthModal}
